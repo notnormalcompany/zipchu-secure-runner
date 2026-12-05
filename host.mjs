@@ -209,7 +209,9 @@ function local(session,path,payload,authorization,timeout){
    res.on('end',()=>resolve({status:res.statusCode,body:Buffer.concat(chunks)}));
   });
   req.on('timeout',()=>req.destroy(new Error('timeout')));req.on('error',reject);
-  req.end(data);data.fill(0);
+  // Zero the payload only once the socket is done with it (it may still be queued).
+  req.on('close',()=>data.fill(0));
+  req.end(data);
  });
 }
 
