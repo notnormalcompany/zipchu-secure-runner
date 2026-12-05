@@ -1,0 +1,44 @@
+{
+ "release": "f81886eb167a",
+ "audience": "https://zipchu.com/secure-runner",
+ "kmsKeyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+ "wipAudience": "//iam.googleapis.com/projects/900589487410/locations/global/workloadIdentityPools/secure-runner/providers/attestation",
+ "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAnj3djrnSTkzaDrfu7pnP\nu8C6DofTmTXQy/z1CAcb9ZFzf8ZAtc4r09ePhZoN4xqugXzNKya2TjGTIsEgYD0k\n628fLz8x/9vEbpNbQYtNBj35X+Jq3S+pbp85N8970ENl1YBPCZ8OZX5FhBP5ti8F\n+ti0iJdt22bDEgQu+GJM6NBcBNCpScTWWV5dQlSQoQxK8y687t5CKstQeYIa/vVe\ny9U57jgNAB6Nq3hlAFT4O8ACsEQRR6D/pASjF1WtKDaVpjO1Wrcx59e6hJ5/3FH5\nDJRnQwhrZJqcyRydGoN657nS5EPdSrsPaFzjmS5F67zMOOONRMNDHRTmpXAgJziv\nr82nbKx2I7VNyGv0MHeLytfrlwwqLUoG+dH2JGC0IAgP/dGhjjGBmI+rt/NjmqFO\nYImW0qz0zBbwTwcxg7JqN3qSm8Q1YJdOFyzKEdg8kE0yoRJNGUsvSDZ287W8A7qk\nowKDnibkwAX1hUqxdNKjRDeWHCDqKUfDD8pB3mfNmkurAgMBAAE=\n-----END PUBLIC KEY-----",
+ "agentHosts": [
+  "ai-gateway.vercel.sh"
+ ],
+ "hosts": {
+  "auth": [
+   "www.applyhome.co.kr",
+   "static.applyhome.co.kr",
+   "netfunnel.applyhome.co.kr",
+   "static.nid.naver.com",
+   "*.yeskey.or.kr"
+  ],
+  "qualification": [
+   "www.applyhome.co.kr",
+   "static.applyhome.co.kr",
+   "netfunnel.applyhome.co.kr",
+   "static.nid.naver.com"
+  ],
+  "apply": [
+   "www.applyhome.co.kr",
+   "static.applyhome.co.kr",
+   "netfunnel.applyhome.co.kr",
+   "apply.lh.or.kr",
+   "wait.lh.or.kr",
+   "www.i-sh.co.kr",
+   "i-sh.co.kr",
+   "apply.gh.or.kr",
+   "apply-cdn.gh.or.kr",
+   "business.juso.go.kr",
+   "www.juso.go.kr",
+   "postcode.map.daum.net",
+   "postcode.map.kakao.com",
+   "t1.daumcdn.net",
+   "t1.kakaocdn.net",
+   "ssl.daumcdn.net",
+   "*.yeskey.or.kr"
+  ]
+ }
+}

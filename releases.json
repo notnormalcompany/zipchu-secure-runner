@@ -1,0 +1,20 @@
+[
+ {
+  "digest": "sha256:6d1453f8f1dfe1828e2abcfbe10be6ce8afd65a5f5e82b079739dac039870d38",
+  "release": "26c86ef037d6",
+  "publishedAt": "2026-12-05T08:51:12.583Z",
+  "source": "zipchu commit 26c86ef037d6 (products/zipchu/secure-runner, src/cloud)",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "브라우저 프로그램 요청 본문 전달 버그 수정"
+ },
+ {
+  "digest": "sha256:7b5693a63f22c5f1c4aa7a148473a2f32f57c2ede7a880dba5ec12f804511fbc",
+  "release": "f81886eb167a",
+  "publishedAt": "2026-12-05T08:00:45.996Z",
+  "source": "zipchu commit f81886eb167a (products/zipchu/secure-runner, src/cloud)",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "첫 공개 실행기"
+ }
+]
