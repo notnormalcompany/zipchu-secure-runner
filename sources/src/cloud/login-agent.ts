@@ -42,7 +42,7 @@ export function createLoginAgent({current,agent,dialog,answerDialog}){
   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try{
    const response=await fetch(agent.endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+agent.token},
-    body:JSON.stringify({model:agent.model,messages,response_format:{type:'json_object'},max_tokens:1500,temperature:0,reasoning:{effort:agent.reasoning||'low'},providerOptions:{gateway:{only:agent.providers,zeroDataRetention:true,disallowPromptTraining:true}}})});
+    body:JSON.stringify({model:agent.model,messages,response_format:{type:'json_object'},max_tokens:1500,temperature:0,...(agent.extra||{})})});
    if(!response.ok)throw new Error('agent_http_'+response.status);
    return JSON.parse((await response.json()).choices?.[0]?.message?.content||'{}');
   }finally{clearTimeout(timer);}

@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:b0de0c91c25771f6aa87ac79d01357a57842c874792590ce587325dfdd6bd935",
+  "release": "7189b5547500",
+  "publishedAt": "2026-12-06T04:34:36.128Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/7189b5547500",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "화면 판단 AI를 Vercel AI Gateway에서 집츄 Google Cloud 프로젝트의 Vertex AI로 옮김(허용 호스트 aiplatform.googleapis.com). 실행기에는 Vertex 호출만 가능한 계정의 1시간 토큰만 전달."
+ },
+ {
   "digest": "sha256:6d1453f8f1dfe1828e2abcfbe10be6ce8afd65a5f5e82b079739dac039870d38",
   "release": "26c86ef037d6",
   "publishedAt": "2026-12-05T08:51:12.583Z",

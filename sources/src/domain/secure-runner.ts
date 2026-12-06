@@ -1,7 +1,7 @@
 // Shared facts about the 보안 실행기 (secure runner): what its attestation must
 // say, which hosts its browsers may reach, and the sealed-record format.
 export const runnerAudience='https://zipchu.com/secure-runner';
-export const runnerAgentHosts=['ai-gateway.vercel.sh'];
+export const runnerAgentHosts=['aiplatform.googleapis.com'];
 export const runnerHosts={
  auth:['www.applyhome.co.kr','static.applyhome.co.kr','netfunnel.applyhome.co.kr','static.nid.naver.com','*.yeskey.or.kr'],
  qualification:['www.applyhome.co.kr','static.applyhome.co.kr','netfunnel.applyhome.co.kr','static.nid.naver.com'],

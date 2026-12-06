@@ -105,7 +105,7 @@ async function ask(messages){
  try{
   const a=config.agent;
   const response=await fetch(a.endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.token},
-   body:JSON.stringify({model:a.model,messages,response_format:{type:'json_object'},max_tokens:1500,temperature:0,reasoning:{effort:a.reasoning||'low'},providerOptions:{gateway:{only:a.providers,zeroDataRetention:true,disallowPromptTraining:true}}})});
+   body:JSON.stringify({model:a.model,messages,response_format:{type:'json_object'},max_tokens:1500,temperature:0,...(a.extra||{})})});
   if(!response.ok)throw new Error('agent_http_'+response.status);
   return JSON.parse((await response.json()).choices?.[0]?.message?.content||'{}');
  }finally{clearTimeout(timer);}
