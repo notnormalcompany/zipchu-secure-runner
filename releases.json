@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:e34cda7c0ad13737878936fcf6dcddf641428ac3858f8803c1b118d6069bc08a",
+  "release": "2c39e0f756e5",
+  "publishedAt": "2026-12-09T12:31:16.900Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/2c39e0f756e5",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "청약홈 세대구성원 화면 읽기"
+ },
+ {
   "digest": "sha256:b0de0c91c25771f6aa87ac79d01357a57842c874792590ce587325dfdd6bd935",
   "release": "7189b5547500",
   "publishedAt": "2026-12-06T04:34:36.128Z",

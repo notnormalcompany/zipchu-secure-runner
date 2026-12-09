@@ -2,7 +2,9 @@
 // netfunnel: 청약홈's traffic queue, called before every 조회; without it the button does nothing.
 const safeHosts=['www.applyhome.co.kr','static.applyhome.co.kr','static.nid.naver.com','netfunnel.applyhome.co.kr'];
 const loginView='/co/coz/selectComplexLoginView.do';
-const buttons={account:['조회하기','조회'],ownership:['조회하기','조회'],restrictions:['청약제한사항 확인','조회하기','조회'],winning:['조회하기','조회']};
+const buttons={account:['조회하기','조회'],ownership:['조회하기','조회'],restrictions:['청약제한사항 확인','조회하기','조회'],winning:['조회하기','조회'],household:[]};
+// A kind with no 조회 button (household) is only opened and read: no form step, no agent.
+const readOnly=kind=>!(buttons[kind]||[]).length;
 export function createQualificationReader({context,sources,interact,agent=null}){
  const dirs=sources.map(s=>{const p=new URL(s.url).pathname;return p.slice(0,p.lastIndexOf('/')+1);});
  let state=fresh();
@@ -244,7 +246,7 @@ export function createQualificationReader({context,sources,interact,agent=null})
    if(!response||response.status()!==200)throw new Error('source_unavailable');
    await p.waitForLoadState('networkidle',{timeout:5000}).catch(()=>{});
    let target=p;
-   if(interact){
+   if(interact&&!readOnly(source.kind)){
     const before=await snapshot(p);
     if(!before.login){
      step={attempted:true,...{ok:false,reason:'',steps:[],clicked:''},...await prepare(p,source.kind).catch(()=>({ok:false,reason:'prepare_failed'}))};
@@ -269,7 +271,7 @@ export function createQualificationReader({context,sources,interact,agent=null})
    }
    let snap=await snapshot(target);
    const trace=[];let agentResult='';
-   if(interact&&agent&&!snap.login&&!looksDone(snap,source)){
+   if(interact&&agent&&!readOnly(source.kind)&&!snap.login&&!looksDone(snap,source)){
     agentResult=await runAgent(target,source,trace).catch(()=>'error');
     snap=await snapshot(target);
    }
