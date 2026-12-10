@@ -278,26 +278,59 @@ export function createQualificationReader({context,sources,interact,agent=null,r
   for(let i=0;i<3;i++){const layer=await confirmLayer(p);if(!layer)break;out.layers.push(layer);await p.locator('[data-zipchu-layer-ok="1"]').last().click({timeout:3000}).catch(()=>{});await settle(p);}
   return true;
  }
+ // Structure only: elements mentioning 자동/불러오기 (visible or not), inline script function
+ // names, and visible layers' headings/buttons/labels. Digits masked; no table cells.
+ async function probe(p){
+  return p.evaluate(()=>{
+   const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
+   const mask=s=>(s||'').replace(/\d/g,'#').replace(/\s+/g,' ').trim();
+   const auto=[...document.querySelectorAll('button,a,input,span,label,li,div')].filter(e=>e.children.length<=2&&/자동|불러오/.test(e.value||e.innerText||e.textContent||'')).slice(0,8)
+    .map(e=>(e.tagName.toLowerCase()+(visible(e)?'':'(hidden)')+':'+mask(e.value||e.textContent).slice(0,40)+':'+String(e.getAttribute('onclick')||'').slice(0,40)).slice(0,100));
+   const fns=[...new Set([...document.querySelectorAll('script:not([src])')].flatMap(s=>[...s.textContent.matchAll(/function\s+([A-Za-z_][A-Za-z0-9_]*)/g)].map(m=>m[1])))].filter(n=>/hshld|Hshld|auto|Auto|atmc|Atmc|mber|Mber|agre|Agre|add|Add|reg|Reg|save|Save|insert|Insert/.test(n)).slice(0,30);
+   const main=document.querySelector('#subContent')||document.querySelector('#content');
+   const layers=[...document.querySelectorAll('div,section,dialog,[role=dialog]')].filter(e=>{const st=getComputedStyle(e),r=e.getBoundingClientRect();return ['fixed','absolute'].includes(st.position)&&visible(e)&&st.display!=='none'&&r.width>=150&&r.height>=60&&!(main&&e.contains(main));}).slice(0,3)
+    .map(e=>({heading:mask(e.querySelector('h1,h2,h3,h4,.tit,.title')?.innerText).slice(0,30),buttons:[...e.querySelectorAll('button,a,input[type=button]')].filter(visible).map(b=>mask(b.value||b.textContent).slice(0,20)).filter(Boolean).slice(0,10),
+     labels:[...e.querySelectorAll('label,th,dt,legend')].filter(visible).map(b=>mask(b.innerText).slice(0,20)).filter(Boolean).slice(0,12),fields:[...e.querySelectorAll('input,select')].filter(visible).map(i=>(i.tagName.toLowerCase()+':'+(i.type||'')+':'+(i.name||i.id||'')).slice(0,40)).slice(0,10)}));
+   const rowControls=[...(main?.querySelectorAll('table tr:last-child input,table tr:last-child select,table tr:last-child button')??[])].filter(visible).map(i=>(i.tagName.toLowerCase()+':'+(i.type||'')+':'+(i.name||i.id||'')+':'+(['button','submit'].includes(i.type)||i.tagName==='BUTTON'?mask(i.value||i.textContent).slice(0,12):'')).slice(0,60)).slice(0,10);
+   return {auto,fns,layers,rowControls,popups:0};
+  }).catch(()=>null);
+ }
  async function registerHousehold(p,source){
   const out={attempted:true,done:false,steps:[],handlers:[],layers:[],dialogs:[],requests:[],blocked:[],controls:[],rowsBefore:await memberRows(p),rowsAfter:-1};
   state.registerDialogs=[];
   const seen=[];const onRequest=r=>{try{const u=new URL(r.url());if(u.hostname==='www.applyhome.co.kr'&&u.pathname.endsWith('.do')&&seen.length<15)seen.push(r.method()+' '+u.pathname);}catch{}};
   context.on('request',onRequest);
   try{
-   const auto=await mark(p,['자동등록','자동 등록','세대원 자동등록','세대구성원 자동등록'],'data-zipchu-register');
-   if(!auto.label){out.steps.push('auto_missing');out.controls=auto.controls||[];return out;}
+   const autoLabels=['자동등록','자동 등록','세대원 자동등록','세대구성원 자동등록','자동등록하기','주민등록 세대원 불러오기','불러오기'];
+   let auto=await mark(p,autoLabels,'data-zipchu-register');
+   let base=out.rowsBefore;
+   if(!auto.label){
+    // 자동등록 may sit behind "+ 추가" (an add layer or row). Opening it saves nothing.
+    out.probe=await probe(p);
+    const add=await p.evaluate(()=>{const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
+     const hit=[...document.querySelectorAll('#subContent button,#subContent a,#subContent input[type=button],#content button,#content a')].filter(visible).find(e=>/\+\s*추가/.test((e.value||e.innerText||'').trim()));
+     if(hit){hit.setAttribute('data-zipchu-add','1');return String(hit.getAttribute('onclick')||hit.getAttribute('href')||'').match(/fn_[A-Za-z0-9_]+|[A-Za-z_][A-Za-z0-9_]{2,40}(?=\()/)?.[0]||'add';}return '';}).catch(()=>'');
+    if(!add){out.steps.push('auto_missing');out.controls=auto.controls||[];return out;}
+    out.handlers.push(add);
+    if(!await press(p,'data-zipchu-add',out))return out;
+    out.steps.push('add_opened');
+    base=await memberRows(p);out.steps.push('rows_after_add:'+base);
+    out.probeAfterAdd=await probe(p);
+    auto=await mark(p,autoLabels,'data-zipchu-register');
+    if(!auto.label){out.steps.push('auto_missing');out.controls=auto.controls||[];return out;}
+   }
    out.handlers.push(auto.handler);
    if(!await press(p,'data-zipchu-register',out))return out;
    out.steps.push('auto');
    const filled=await memberRows(p);out.steps.push('rows:'+filled);
    // 신청 완료 only when 자동등록 put members in the list (nothing to save otherwise).
-   const save=filled>out.rowsBefore?await mark(p,['신청 완료','신청완료','등록 완료','등록완료','저장'],'data-zipchu-register-save'):{label:'',handler:'',controls:[]};
+   const save=filled>base?await mark(p,['신청 완료','신청완료','등록 완료','등록완료','저장'],'data-zipchu-register-save'):{label:'',handler:'',controls:[]};
    if(save.label){out.handlers.push(save.handler);if(await press(p,'data-zipchu-register-save',out))out.steps.push('save:'+save.label);}
    else out.controls=save.controls||[];
    state.registering=false;
    await p.goto(source.url,{waitUntil:'domcontentloaded',timeout:25000});await settle(p);
    out.rowsAfter=await memberRows(p);
-   out.done=!state.blockedRequests.length&&!state.registerDialogs.some(m=>/실패|오류|불가|없습니다|할 수 없/.test(m));
+   out.done=!out.steps.includes('click_failed')&&!state.blockedRequests.length&&!state.registerDialogs.some(m=>/실패|오류|불가|없습니다|할 수 없/.test(m));
    return out;
   }catch{out.steps.push('error');return out;}
   finally{state.registering=false;context.off('request',onRequest);out.dialogs=state.registerDialogs.slice(0,6);out.requests=seen;out.blocked=state.blockedRequests.slice(0,5);}
