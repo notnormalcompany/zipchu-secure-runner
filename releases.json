@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:805f4b710342335c1b8b124c8e5a184ae0eb21311b65c966f19595fa5a062394",
+  "release": "e0360f75d6f6",
+  "publishedAt": "2026-12-10T08:13:48.807Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/e0360f75d6f6",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "세대원 자동등록 탐색: 자동서류발급 호출 위치"
+ },
+ {
   "digest": "sha256:3440c16d0ac09cdeaf92a7ab1a931ed8a7ae8133bf040acfca10e31a360fc54b",
   "release": "7f0cee42a9f5",
   "publishedAt": "2026-12-10T06:02:09.480Z",

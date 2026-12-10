@@ -287,7 +287,7 @@ export function createQualificationReader({context,sources,interact,agent=null,r
    const mask=s=>(s||'').replace(/\d/g,'#').replace(/\s+/g,' ').trim();
    const auto=[...document.querySelectorAll('button,a,input,span,label,li,div')].filter(e=>e.children.length<=2&&/자동|불러오/.test(e.value||e.innerText||e.textContent||'')).slice(0,8)
     .map(e=>(e.tagName.toLowerCase()+(visible(e)?'':'(hidden)')+':'+mask(e.value||e.textContent).slice(0,40)+':'+String(e.getAttribute('onclick')||'').slice(0,40)).slice(0,100));
-   const fns=[...new Set([...document.querySelectorAll('script:not([src])')].flatMap(s=>[...s.textContent.matchAll(/function\s+([A-Za-z_][A-Za-z0-9_]*)/g)].map(m=>m[1])))].filter(n=>/hshld|Hshld|auto|Auto|atmc|Atmc|mber|Mber|agre|Agre|add|Add|reg|Reg|save|Save|insert|Insert/.test(n)).slice(0,30);
+   const fns=[...new Set([...document.querySelectorAll('script:not([src])')].flatMap(s=>[...s.textContent.matchAll(/function\s+([A-Za-z_][A-Za-z0-9_]*)/g)].map(m=>m[1])))].filter(n=>/hshld|Hshld|auto|Auto|atmc|Atmc|mber|Mber|agre|Agre|add|Add|reg|Reg|save|Save|insert|Insert|crap|ML|ml4|sign|Sign|cert|Cert|doc|Doc|issu|Issu/.test(n)).slice(0,40);
    const main=document.querySelector('#subContent')||document.querySelector('#content');
    const layers=[...document.querySelectorAll('div,section,dialog,[role=dialog]')].filter(e=>{const st=getComputedStyle(e),r=e.getBoundingClientRect();return ['fixed','absolute'].includes(st.position)&&visible(e)&&st.display!=='none'&&r.width>=150&&r.height>=60&&!(main&&e.contains(main));}).slice(0,3)
     .map(e=>({heading:mask(e.querySelector('h1,h2,h3,h4,.tit,.title')?.innerText).slice(0,30),buttons:[...e.querySelectorAll('button,a,input[type=button]')].filter(visible).map(b=>mask(b.value||b.textContent).slice(0,20)).filter(Boolean).slice(0,10),
@@ -298,7 +298,12 @@ export function createQualificationReader({context,sources,interact,agent=null,r
    const srcOf=n=>{const i=scriptText.search(new RegExp('function\\s+'+n+'\\s*\\('));return i<0?'':scriptText.slice(i,i+1400).replace(/\d{4,}/g,'#').replace(/(['"])[가-힣]{2,4}\1/g,'"○○"');};
    const code=Object.fromEntries(fns.filter(n=>/addLow|Scraping|addFamily|Auto|auto|Atmc|atmc/.test(n)).slice(0,6).map(n=>[n,srcOf(n)]));
    const explain=[...document.querySelectorAll('div')].filter(e=>/자동서류/.test(e.textContent||'')&&e.querySelectorAll('div').length<4).map(e=>mask(e.textContent).slice(0,700))[0]||'';
-   return {auto:auto.slice(0,3),fns,layers,rowControls,popups:0,code,explain};
+   // Who starts 자동서류발급: call sites and scripts that mention scraping/MagicLine.
+   const callers=[];for(const m of scriptText.matchAll(/Scraping|scraping|ML4Web|magicline|MagicLine|autoDoc|AutoDoc|fn_scrap|SCRAP/g)){if(callers.length>=12)break;const i=m.index;callers.push(scriptText.slice(Math.max(0,i-300),i+500).replace(/\d{4,}/g,'#').replace(/(['"])[가-힣]{2,4}\1/g,'"○○"'));}
+   const srcs=[...document.querySelectorAll('script[src]')].map(s=>s.src.slice(0,140)).slice(0,40);
+   const near=[...document.querySelectorAll('[onclick*=Scrap],[onclick*=scrap],[href*=Scrap],[onclick*=ML4],[id*=scrap],[id*=Scrap],[class*=scrap]')].slice(0,8).map(e=>e.outerHTML.slice(0,300).replace(/\d{4,}/g,'#'));
+   const iframes=[...document.querySelectorAll('iframe')].map(f=>(f.src||'').slice(0,140)+(visible(f)?'':'(hidden)')).slice(0,8);
+   return {auto:auto.slice(0,3),fns,layers,rowControls,popups:0,code,explain,callers,srcs,near,iframes};
   }).catch(()=>null);
  }
  async function registerHousehold(p,source){
