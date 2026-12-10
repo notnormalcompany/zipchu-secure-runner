@@ -113,6 +113,10 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
   // fields for the back digits, typed only by this driver.
   {origin:'https://www.i-sh.co.kr',path:'/app/lay2/program/S48T1451C1452/m_56/appNoti/appNotiUser_login.do',tab:'a.tabs-a2',front:'#ssnFrontFin',back:'#ssnBackFin',submit:'nearest:a.loginbtn'},
   {origin:'https://apply.gh.or.kr',path:'/login/login.do',front:'#rrn201',back:'#rrn202',submit:'#btnFincCertLogin'},
+  // 정부24 비회원 로그인 (금융인증서), observed 2026-12-10: name and the whole
+  // number as plain fields. The member login needs a one-time certificate
+  // registration on 정부24 itself; this one does not.
+  {origin:'https://plus.gov.kr',path:'/login/nonMbLoginRrno',name:'#userNm',front:'#rrno1',back:'#rrno2',submit:'button:visible:has-text("금융인증서 로그인")'},
  ];
  const transKeyDigit=(p,d)=>p.locator('.dv_transkey_div2 img[alt="'+d+'"]:visible, a.dv_transkey_div2[aria-label="'+d+'"]:visible');
  // Reads the screen and does every step that needs no secret (tabs, the one
@@ -170,7 +174,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
    if(await f.locator('#__fincert_root__').count())return reply('waiting','cloud_connection');
   }
   const u=new URL(p.url());
-  const login=loginPages.find(l=>u.origin===l.origin&&u.pathname===l.path);
+  const login=loginPages.find(l=>u.origin===l.origin&&u.pathname.replace(/\/$/,'')===l.path);
   if(!login)return reply('waiting','unsupported_screen');
   if(loginSubmitted)return reply('waiting','unsupported_screen');
   // Interact only once the login page's own scripts are ready: an early click
@@ -216,6 +220,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
    :p.locator(login.submit);
   let typed=false;
   try{
+   if(login.name){if(!c.name)return reply('waiting','unsupported_screen');await p.locator(login.name).fill(c.name,{timeout:2000});}
    await front.fill(c.residentNumber.slice(0,6),{timeout:2000});
    if(plain)await back.fill(c.residentNumber.slice(6),{timeout:2000});
    else{

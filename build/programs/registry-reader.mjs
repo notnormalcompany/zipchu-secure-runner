@@ -38,11 +38,27 @@ export function createRegistryReader({context,agent=null,budgetMs=300000}){
   step('path:'+new URL(page.url()).hostname+new URL(page.url()).pathname);
   if(!await onLogin())return;
   // 정부24 holds new visitors in an access queue ("서비스 접근 대기 중") first.
-  const button=page.locator('button.login-type:visible').filter({hasText:'금융인증서'});
-  await button.first().waitFor({state:'visible',timeout:45000}).catch(()=>{});
-  if(await button.count()!==1){step('fincert_button_missing');return;}
-  await button.click({timeout:5000}).then(()=>step('fincert_opened')).catch(()=>step('fincert_click_failed'));
-  await page.waitForTimeout(2500);
+ // The member 금융인증서 login needs a one-time registration made on 정부24
+ // itself (2026-12-10), so the reader uses 비회원 로그인 → 금융인증서 인증; the
+ // fixed driver then types the name and number and opens the YESKEY window.
+ const nonMember=page.locator('a.login-type:visible').filter({hasText:/비회원\s*로그인\s*\(개인\)/});
+ await nonMember.first().waitFor({state:'visible',timeout:60000}).catch(()=>{});
+ if(!await nonMember.count()){step('nonmember_missing');return;}
+ await nonMember.first().click({timeout:5000}).catch(()=>{});
+ await settle(page,1000);
+ const cert=page.locator('a:visible').filter({hasText:/^\s*금융인증서\s*인증\s*$/});
+ await cert.first().waitFor({state:'visible',timeout:30000}).catch(()=>{});
+ if(await cert.count()!==1){step('fincert_button_missing');return;}
+ await cert.click({timeout:5000}).catch(()=>{});
+ await settle(page,1000);
+ if(!/nonMbLoginRrno/.test(page.url())){step('fincert_click_failed');return;}
+ // Required consents for the non-member login itself (collection of the
+ // name and number for this login); nothing else on the page is touched.
+ for(const id of ['agree_chk_all','agree_chk_01']){
+  const box=page.locator('#'+id);
+  if(await box.count()&&!await box.isChecked().catch(()=>true))await box.check({force:true,timeout:3000}).catch(()=>box.evaluate(e=>e.click()).catch(()=>{}));
+ }
+ step('fincert_opened');
  }
  async function onLogin(){return !!page&&!page.isClosed()&&/\/login/.test(new URL(page.url()).pathname);}
  const expired=()=>Date.now()-startedAt>budgetMs;

@@ -126,7 +126,7 @@ async function act(command){
    if(await registry.signedIn()){
     const viewer=await registry.read();
     registryResult={status:viewer?'done':'failed',diagnostic:registry.diagnostic(),capture:viewer};
-   }else if(!registry.expired()&&!registry.diagnostic().steps.some(x=>/^(goto_failed|fincert_button_missing|fincert_click_failed)$/.test(x)))return {...await capture(),verification:'registry_required'};
+   }else if(!registry.expired()&&!registry.diagnostic().steps.some(x=>/^(goto_failed|nonmember_missing|fincert_button_missing|fincert_click_failed)$/.test(x)))return {...await capture(),verification:'registry_required'};
    else registryResult={status:'failed',diagnostic:{...registry.diagnostic(),expired:true,where:await registry.where()},capture:null};
    await registry.close();
   }else{
