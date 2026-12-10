@@ -181,13 +181,18 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   });
  }
  async function ask(messages){
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),25000);
-  try{
-   const r=await fetch(agent.endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+agent.token},
-    body:JSON.stringify({model:agent.model,messages,response_format:{type:'json_object'},max_tokens:1200,temperature:0,...(agent.extra||{})})});
-   if(!r.ok)throw new Error('agent_http_'+r.status);
-   return JSON.parse((await r.json()).choices?.[0]?.message?.content||'{}');
-  }finally{clearTimeout(timer);}
+  // Rate limits (429) and brief outages are waited out a few times (seen
+  // live 2026-12-10) instead of ending the fallback at its first step.
+  for(let attempt=0;;attempt++){
+   const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),25000);
+   try{
+    const r=await fetch(agent.endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+agent.token},
+     body:JSON.stringify({model:agent.model,messages,response_format:{type:'json_object'},max_tokens:1200,temperature:0,...(agent.extra||{})})});
+    if((r.status===429||r.status>=500)&&attempt<3&&!expired()){await new Promise(x=>setTimeout(x,[2000,5000,10000][attempt]));continue;}
+    if(!r.ok)throw new Error('agent_http_'+r.status);
+    return JSON.parse((await r.json()).choices?.[0]?.message?.content||'{}');
+   }finally{clearTimeout(timer);}
+  }
  }
  // Bounded fallback: reach the on-screen 등본 열람 from wherever the fixed path stopped.
  async function runAgent(){
@@ -227,7 +232,12 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   // The document itself, not the application form that also names 등본 and
   // 세대주 (plus.gov.kr applyMinwonForm, 2026-12-10): a 세대주 line, a date and
   // none of the form's own sections.
-  return p.evaluate(()=>{const t=document.body?.innerText||'';return /주민등록표/.test(t)&&/세대주/.test(t)&&/(전입|신고)\s*일/.test(t)&&/\d{4}\s*[-.]\s*\d{1,2}\s*[-.]\s*\d{1,2}/.test(t)&&!/수령\s*방법|신청\s*내용|발급형태\s*선택/.test(t);}).catch(()=>false);
+  // The 문서출력 viewer draws it inside a frame.
+  for(const f of p?.frames()??[]){
+   const hit=await f.evaluate(()=>{const t=(document.body?.innerText||'').replace(/(\S)\s{1,3}(?=\S)/g,'$1');return /주민등록표/.test(t)&&/세대주/.test(t)&&/(전입|신고)일/.test(t)&&/\d{4}-\d{1,2}-\d{1,2}/.test(t)&&!/수령방법|신청내용|발급형태선택/.test(t);}).catch(()=>false);
+   if(hit)return true;
+  }
+  return false;
  }
  // The 금융인증서 window (login or 신청 전자서명) is on screen.
  async function signing(){

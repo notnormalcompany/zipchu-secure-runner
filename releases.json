@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:05defa1f251b3203b666a7aefd8d9f818c761b5caa72125fb1988b2425c81088",
+  "release": "8c322b1dff6e",
+  "publishedAt": "2026-12-10T11:56:36.464Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/8c322b1dff6e",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "등본 가구 정보 채우기, runner4"
+ },
+ {
   "digest": "sha256:ee17472cac1588013e6216a21a6ce30aadfb09a618e9da0cc29c48d5d32450e3",
   "release": "7a0415426862",
   "publishedAt": "2026-12-10T11:39:11.594Z",
