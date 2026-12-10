@@ -1,5 +1,5 @@
 {
- "release": "278b16035d5c",
+ "release": "77192762c727",
  "audience": "https://zipchu.com/secure-runner",
  "kmsKeyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
  "wipAudience": "//iam.googleapis.com/projects/900589487410/locations/global/workloadIdentityPools/secure-runner/providers/attestation",

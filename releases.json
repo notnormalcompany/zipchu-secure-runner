@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:c9746def2d2c996384a505dd6c0fff8ebf723580cd7f4b91e560e38b03da1564",
+  "release": "77192762c727",
+  "publishedAt": "2026-12-10T10:19:48.444Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/77192762c727",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "정부24 로그인 PIN 단계 수정"
+ },
+ {
   "digest": "sha256:da3d859d84e61913f483128cc6aae4dd7de643b33967331c26fba93f3867f442",
   "release": "278b16035d5c",
   "publishedAt": "2026-12-10T09:48:33.015Z",

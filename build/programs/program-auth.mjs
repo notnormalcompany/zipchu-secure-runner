@@ -135,7 +135,11 @@ async function act(command){
    try{collectedPages=await collectQualification();}catch{collectedPages=null;}
    if(collectedPages&&config.collect?.registry){
     registry=createRegistryReader({context,agent:config.collect.agent??config.loginAgent??null});
-    registryDriver=createFinancialDriver({current,waitForImages,dialog:()=>dialog});
+    // The registry reader answers 정부24 dialogs itself; a dialog left from the
+    // 청약홈 lookup pages must not read as a screen for the person. Images on
+    // 정부24 pages can stay pending; the keypad check itself waits for the digits.
+    dialog=null;
+    registryDriver=createFinancialDriver({current,waitForImages:async p=>{await waitForImages(p).catch(()=>p.waitForTimeout(500));},dialog:()=>null});
     try{await registry.start();return {...await capture(),verification:'registry_required'};}
     catch{registryResult={status:'failed',diagnostic:registry.diagnostic(),capture:null};}
    }
