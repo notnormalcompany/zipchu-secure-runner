@@ -26,7 +26,8 @@ const allowed=new Set(['www.applyhome.co.kr','static.applyhome.co.kr','4user.yes
 let context,page,dialog=null,lastFrame=null,lastView=null,queue=Promise.resolve(),closed=false,revision=0,collecting=false,reader=null;
 // 정부24 등본 열람 after the 청약홈 lookup (separate consent, separate PIN use).
 let registry=null,registryDriver=null,collectedPages=null,verifiedAt=null;
-const registryActive=()=>!!registry&&['login','read'].includes(registry.phase());
+const registryActive=()=>!!registry&&['login','form','sign','view'].includes(registry.phase());
+const newRegistryDriver=()=>createFinancialDriver({current,waitForImages:async p=>{await waitForImages(p).catch(()=>p.waitForTimeout(500));},dialog:()=>null});
 // While 집츄 is entering stored values, every input and keypad is painted over
 // in screenshots, so neither the person's screen stream nor any saved frame
 // ever carries a resident number, PIN, phone number or name typed by 집츄.
@@ -121,28 +122,31 @@ async function act(command){
  if(command.action==='cancel'){closed=true;await context.close();await rm(root+'/profile',{recursive:true,force:true});key.fill(0);return {status:'cancelled'};}
  if(command.action==='verify'){
   let registryResult=null;
-  if(registry&&registry.phase()==='login'){
-   // Waiting on the 정부24 금융인증서 login (the server supplies the PIN as a
-   // separate use). Read once signed in; give up after the budget and finish
-   // the 청약홈 result without it.
-   if(await registry.signedIn()){
-    const viewer=await registry.read();
-    registryResult={status:viewer?'done':'failed',diagnostic:registry.diagnostic(),capture:viewer};
-   }else if(!registry.expired()&&!registry.diagnostic().steps.some(x=>/^(goto_failed|nonmember_missing|fincert_button_missing|fincert_click_failed)$/.test(x)))return {...await capture(),verification:'registry_required'};
-   else registryResult={status:'failed',diagnostic:{...registry.diagnostic(),expired:true,where:await registry.where()},capture:null};
+  if(registry&&['login','sign'].includes(registry.phase())){
+   // Waiting on the 정부24 금융인증서 login, then on the 신청 전자서명 (the
+   // server supplies the PIN for each as its own recorded use). Give up after
+   // the budget and finish the 청약홈 result without it.
+   const before=registry.phase();
+   const r=await registry.advance();
+   if(r==='waiting'||r==='sign'){
+    // The signature gets a fresh driver: one PIN attempt per window.
+    if(registry.phase()==='sign'&&before!=='sign')registryDriver=newRegistryDriver();
+    return {...await capture(),verification:'registry_required',registryStep:registry.phase()==='sign'?'sign':'login'};
+   }
+   registryResult={status:r==='done'?'done':'failed',diagnostic:{...registry.diagnostic(),...(r==='done'?{}:{where:await registry.where()})},capture:registry.viewer()};
    await registry.close();
   }else{
    if(!await verified())return {...await capture(),verification:'authentication_required'};
    verifiedAt=new Date().toISOString();
    try{collectedPages=await collectQualification();}catch{collectedPages=null;}
    if(collectedPages&&config.collect?.registry){
-    registry=createRegistryReader({context,agent:config.collect.agent??config.loginAgent??null});
+    registry=createRegistryReader({context,agent:config.collect.agent??config.loginAgent??null,place:typeof config.collect.registry==='object'?config.collect.registry:null});
     // The registry reader answers 정부24 dialogs itself; a dialog left from the
     // 청약홈 lookup pages must not read as a screen for the person. Images on
     // 정부24 pages can stay pending; the keypad check itself waits for the digits.
     dialog=null;
-    registryDriver=createFinancialDriver({current,waitForImages:async p=>{await waitForImages(p).catch(()=>p.waitForTimeout(500));},dialog:()=>null});
-    try{await registry.start();return {...await capture(),verification:'registry_required'};}
+    registryDriver=newRegistryDriver();
+    try{await registry.start();return {...await capture(),verification:'registry_required',registryStep:'login'};}
     catch{registryResult={status:'failed',diagnostic:registry.diagnostic(),capture:null};}
    }
   }
