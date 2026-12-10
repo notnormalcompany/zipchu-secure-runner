@@ -8,7 +8,20 @@ const mask=s=>String(s||'').replace(/\d/g,'#').replace(/\s+/g,' ').trim();
 export function createRegistryReader({context,agent=null,budgetMs=300000,place=null}){
  let page=null,phase='idle',startedAt=0,viewerCapture=null;
  const out={steps:[],forms:[],dialogs:[],hosts:[],blocked:[],agent:[],viewer:null};
- const step=s=>{if(out.steps.length<30)out.steps.push(String(s).slice(0,60));};
+ const step=s=>{if(out.steps.length<40)out.steps.push(String(s).slice(0,60));};
+ // The 문서출력 viewer (ezPDF, 2026-12-10) draws the document from files it
+ // fetches; note what it fetched and keep a PDF if one comes by.
+ out.viewerFiles=[];let pdf=null;
+ context.on('response',async r=>{
+  try{
+   const u=new URL(r.url());if(!/ezpdf|print|doc/i.test(u.pathname))return;
+   const type=(r.headers()['content-type']||'').split(';')[0];
+   if(/image|font|css|javascript/.test(type))return;
+   const body=await r.body().catch(()=>null);
+   if(out.viewerFiles.length<15)out.viewerFiles.push((u.pathname.slice(0,60)+' '+type+' '+(body?body.length:'-')));
+   if(body&&!pdf&&body.length<3_000_000&&(type==='application/pdf'||body.subarray(0,5).toString()==='%PDF-'))pdf=body.toString('base64');
+  }catch{}
+ });
  function allows(request){
   const u=request.url();
   if(gov(u)||yeskey(u)){try{const h=new URL(u).hostname;if(!out.hosts.includes(h)&&out.hosts.length<20)out.hosts.push(h);}catch{}return true;}
@@ -103,9 +116,9 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
     if(!c.checked&&/동의|확인했|확인하였/.test(t)&&!/미동의|동의하지/.test(t)){press(c);steps.push('check:'+t.slice(0,20));continue;}
     // 선택 발급 items: the household lines in, the number's back digits and
     // past addresses out.
-    const never=/뒷\s*자리|과거|주민\s*등록\s*번호|외국인/.test(t);
+    const never=/뒷\s*자리|과거/.test(t);
     if(c.checked&&never){press(c);steps.push('uncheck:'+t.slice(0,20));}
-    else if(!c.checked&&!never&&/전입|변동\s*일|세대\s*구성|세대주|관계|세대원|동거인|발생\s*일|신고\s*일/.test(t)){press(c);steps.push('check:'+t.slice(0,20));}
+    else if(!c.checked&&!never&&/전입|변동\s*일|세대\s*구성|세대주|관계|세대원|동거인|발생\s*일|신고\s*일|이름|성명/.test(t)){press(c);steps.push('check:'+t.slice(0,20));}
    }
    for(const s of document.querySelectorAll('select')){if(visible(s))forms.push(('select:'+groupOf(s)+' :: '+[...s.options].slice(0,8).map(o=>m(o.text)).join('/')+' :: '+m(s.options[s.selectedIndex]?.text)).slice(0,140));}
    const buttons=[...document.querySelectorAll('button,a,input[type=button],input[type=submit]')].filter(visible).map(e=>m(e.value||e.innerText).slice(0,20)).filter(t=>t&&t.length<=16);
@@ -135,12 +148,15 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    if(v&&(v.text.trim()||v.tables.length))frames.push(v);
   }
   const length=frames.reduce((n,f)=>n+f.text.length,0);
+  const drawn=p.frames().some(f=>/ezpdf/i.test(f.url()));
   let image=null;
-  if(length<300){
-   const shot=await p.screenshot({type:'jpeg',quality:75,fullPage:true,timeout:15000}).catch(()=>null);
+  if(length<300||drawn){
+   // A drawn document: a larger window, time to render, then one picture.
+   if(drawn){await p.setViewportSize({width:1000,height:1400}).catch(()=>{});await p.waitForTimeout(5000);}
+   const shot=await p.screenshot({type:'jpeg',quality:80,fullPage:true,timeout:20000}).catch(()=>null);
    if(shot&&shot.length<3_000_000)image=shot.toString('base64');
   }
-  return {title:(await p.title().catch(()=>'')).slice(0,120),frames:frames.slice(0,6),image,length};
+  return {title:(await p.title().catch(()=>'')).slice(0,120),frames:frames.slice(0,6),image,pdf,length};
  }
  async function observe(p){
   return p.evaluate(()=>{
@@ -269,11 +285,9 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    if(!again.submit){step('submit_missing');out.formButtons=again.buttons;}
    else await page.locator('[data-zipchu-registry="submit"]').last().click({timeout:8000}).then(()=>step('submitted')).catch(()=>step('submit_failed'));
    for(let i=0;i<16&&!await signing();i++)await page.waitForTimeout(500);
-   if(!await signing()){
-    out.afterSubmit=await where();
-    step('agent:'+await runAgent());
-   }
+   // 비회원 로그인 already signed (2026-12-10): 신청 lands on 서비스 신청 내역.
    if(await signing()){phase='sign';startedAt=Date.now();step('sign');return 'sign';}
+   out.afterSubmit=await where();
    return await view();
   }catch(e){step('error:'+String(e?.message||e).slice(0,40));phase='failed';return 'failed';}
  }
@@ -301,7 +315,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    }
    const viewer=await capture(target);
    out.viewer={title:viewer.title,length:viewer.length,frames:viewer.frames.map(f=>f.url),image:!!viewer.image};
-   const ok=await looksLikeRegistry(target)||!!viewer.image;
+   const ok=await looksLikeRegistry(target)||!!viewer.image||!!viewer.pdf;
    if(!ok)out.where=await where();
    viewerCapture=ok?viewer:null;
    phase=ok?'done':'failed';
