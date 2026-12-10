@@ -279,7 +279,8 @@ export function createQualificationReader({context,sources,interact,agent=null,r
  async function settle(p){await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});await p.waitForLoadState('networkidle',{timeout:8000}).catch(()=>{});await p.waitForTimeout(1000);}
  async function press(p,attr,out){
   state.registering=true;
-  try{await p.locator('['+attr+'="1"]').last().click({timeout:5000});}catch{out.steps.push('click_failed');return false;}
+  try{await p.locator('['+attr+'="1"]').last().click({timeout:5000});}
+  catch{try{await p.locator('['+attr+'="1"]').last().evaluate(e=>e.click());out.steps.push('dom_click');}catch{out.steps.push('click_failed');return false;}}
   await settle(p);
   for(let i=0;i<3;i++){const layer=await confirmLayer(p);if(!layer)break;out.layers.push(layer);await p.locator('[data-zipchu-layer-ok="1"]').last().click({timeout:3000}).catch(()=>{});await settle(p);}
   return true;
@@ -298,7 +299,12 @@ export function createQualificationReader({context,sources,interact,agent=null,r
     .map(e=>({heading:mask(e.querySelector('h1,h2,h3,h4,.tit,.title')?.innerText).slice(0,30),buttons:[...e.querySelectorAll('button,a,input[type=button]')].filter(visible).map(b=>mask(b.value||b.textContent).slice(0,20)).filter(Boolean).slice(0,10),
      labels:[...e.querySelectorAll('label,th,dt,legend')].filter(visible).map(b=>mask(b.innerText).slice(0,20)).filter(Boolean).slice(0,12),fields:[...e.querySelectorAll('input,select')].filter(visible).map(i=>(i.tagName.toLowerCase()+':'+(i.type||'')+':'+(i.name||i.id||'')).slice(0,40)).slice(0,10)}));
    const rowControls=[...(main?.querySelectorAll('table tr:last-child input,table tr:last-child select,table tr:last-child button')??[])].filter(visible).map(i=>(i.tagName.toLowerCase()+':'+(i.type||'')+':'+(i.name||i.id||'')+':'+(['button','submit'].includes(i.type)||i.tagName==='BUTTON'?mask(i.value||i.textContent).slice(0,12):'')).slice(0,60)).slice(0,10);
-   return {auto,fns,layers,rowControls,popups:0};
+   // The page's own code for the add/자동서류 flow (site code; quoted Korean words masked).
+   const scriptText=[...document.querySelectorAll('script:not([src])')].map(s=>s.textContent).join('\n');
+   const srcOf=n=>{const i=scriptText.search(new RegExp('function\\s+'+n+'\\s*\\('));return i<0?'':scriptText.slice(i,i+1400).replace(/\d{4,}/g,'#').replace(/(['"])[가-힣]{2,4}\1/g,'"○○"');};
+   const code=Object.fromEntries(fns.filter(n=>/addLow|Scraping|addFamily|Auto|auto|Atmc|atmc/.test(n)).slice(0,6).map(n=>[n,srcOf(n)]));
+   const explain=[...document.querySelectorAll('div')].filter(e=>/자동서류/.test(e.textContent||'')&&e.querySelectorAll('div').length<4).map(e=>mask(e.textContent).slice(0,700))[0]||'';
+   return {auto:auto.slice(0,3),fns,layers,rowControls,popups:0,code,explain};
   }).catch(()=>null);
  }
  async function registerHousehold(p,source){
