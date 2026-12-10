@@ -117,11 +117,15 @@ function startProxy(list){
  return new Promise((resolve,reject)=>{
   const server=createServer((req,res)=>{res.writeHead(403);res.end();});
   server.on('connect',(req,socket,head)=>{
+   // A browser that resets a refused or finished tunnel must not crash the host
+   // (an unhandled ECONNRESET rebooted the VM on 2026-12-10).
+   socket.on('error',()=>{});
    const m=/^([a-z0-9.-]+):(\d+)$/i.exec(req.url||'');
    if(!m||m[2]!=='443'||!hostAllowed(m[1],list)){socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');return;}
    const upstream=connect(443,m[1],()=>{socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');if(head?.length)upstream.write(head);upstream.pipe(socket);socket.pipe(upstream);});
-   upstream.on('error',()=>socket.destroy());socket.on('error',()=>upstream.destroy());
+   upstream.on('error',()=>socket.destroy());socket.on('error',()=>upstream.destroy());socket.on('close',()=>upstream.destroy());
   });
+  server.on('clientError',(_e,socket)=>socket.destroy());
   server.on('error',reject);
   server.listen(0,'127.0.0.1',()=>resolve(server));
  });

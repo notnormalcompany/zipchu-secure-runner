@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:da3d859d84e61913f483128cc6aae4dd7de643b33967331c26fba93f3867f442",
+  "release": "278b16035d5c",
+  "publishedAt": "2026-12-10T09:48:33.015Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/278b16035d5c",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "프록시 소켓 오류로 호스트가 죽던 문제 수정, runner3"
+ },
+ {
   "digest": "sha256:dcee713b860ab6fb4dc076d59557ea0e518548cc515fd2436f87a408c1d94ebd",
   "release": "feaf91510405",
   "publishedAt": "2026-12-10T09:35:28.134Z",
