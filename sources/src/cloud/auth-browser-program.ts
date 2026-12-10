@@ -100,7 +100,7 @@ async function verified(){
 async function collectQualification(){
  const sources=config.collect?.sources??[];
  if(!sources.length||!config.collect.binding)return null;
- reader=createQualificationReader({context,sources,interact:!!config.collect.interact,agent:config.collect.agent??null});
+ reader=createQualificationReader({context,sources,interact:!!config.collect.interact,agent:config.collect.agent??null,register:config.collect.registerHousehold===true});
  collecting=true;const pages=[];
  try{for(const source of sources)pages.push(await reader.read(source));}
  finally{collecting=false;}
