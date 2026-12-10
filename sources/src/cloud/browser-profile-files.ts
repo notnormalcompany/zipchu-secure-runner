@@ -2,7 +2,10 @@ import {mkdir,readdir,readFile,writeFile,realpath} from 'node:fs/promises';
 import {resolve,relative,dirname,sep} from 'node:path';
 import {validateProfile,MAX_PROFILE_DATA_BYTES,type BrowserProfile} from '../domain/browser-profile.ts';
 const transient=new Set(['Cache','Code Cache','GPUCache','ShaderCache','GrShaderCache','GraphiteDawnCache','DawnGraphiteCache','Crashpad','Crash Reports','BrowserMetrics','SingletonCookie','SingletonLock','SingletonSocket','DevToolsActivePort','chrome_debug.log','History','History-journal','Login Data','Login Data-journal','Web Data','Web Data-journal']);
-export async function collectProfile(directory:string):Promise<BrowserProfile>{
+// The stores a later login needs: cookies, the session-cookie file, and site
+// storage (금융인증서 "다음부터 본인인증 생략" lives in localStorage/IndexedDB).
+const minimalKeep=/^(Default\/(Cookies|Cookies-journal|Network\/Cookies|Network\/Cookies-journal|Local Storage|IndexedDB|Session Storage|Preferences)(\/|$)|Zipchu Session Cookies\.json$|Local State$)/;
+export async function collectProfile(directory:string,options:{minimal?:boolean}={}):Promise<BrowserProfile>{
  const root=await realpath(directory),files:BrowserProfile['files']=[];let size=0;
  async function walk(path:string){
   for(const item of await readdir(path,{withFileTypes:true})){
@@ -12,7 +15,11 @@ export async function collectProfile(directory:string):Promise<BrowserProfile>{
    const location=resolve(path,item.name),name=relative(root,location).split(sep).join('/');
    if(item.isDirectory())await walk(location);
    else if(item.isFile()){
-    const bytes=await readFile(location);size+=bytes.length;
+    if(options.minimal&&!minimalKeep.test(name))continue;
+    // A file that vanished while the browser shut down is not part of the profile.
+    const bytes=await readFile(location).catch(e=>{if(e?.code==='ENOENT')return null;throw e;});
+    if(!bytes)continue;
+    size+=bytes.length;
     if(size>MAX_PROFILE_DATA_BYTES||files.length>=10000)throw new Error('Browser profile exceeds limit');
     files.push({name,data:bytes.toString('base64')});
    }

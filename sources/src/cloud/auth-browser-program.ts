@@ -113,14 +113,29 @@ async function act(command){
  if(command.action==='verify'){
   if(!await verified())return {...await capture(),verification:'authentication_required'};
   const verifiedAt=new Date().toISOString();
-  let evidence=null;
-  try{evidence=await collectQualification();}catch{evidence=null;}
-  await saveSessionCookies(root+'/profile',await context.cookies());
-  closed=true;await context.close();
-  const encrypted=encryptProfile(await collectProfile(root+'/profile'),config.userId,key);
-  await writeFile(root+'/profile.enc',encrypted,{mode:0o600});
-  if(evidence)await writeFile(root+'/qualification.enc',evidence,{mode:0o600});
-  await writeFile(root+'/result.json',JSON.stringify({status:'connected',verifiedAt,profileSha256:createHash('sha256').update(encrypted).digest('hex'),...(evidence?{qualificationSha256:createHash('sha256').update(evidence).digest('hex')}:{})}),{mode:0o600});
+  let evidence=null,stage='collect';
+  // Every step after a verified login ends in a result file: a failure names
+  // its stage (no page content or values) instead of leaving a closed browser
+  // with nothing for the server to read.
+  try{
+   try{evidence=await collectQualification();}catch{evidence=null;}
+   stage='cookies';await saveSessionCookies(root+'/profile',await context.cookies()).catch(()=>{});
+   stage='close';closed=true;await context.close().catch(()=>{});
+   stage='profile';
+   let profile;
+   try{profile=await collectProfile(root+'/profile');}
+   catch{stage='profile_minimal';profile=await collectProfile(root+'/profile',{minimal:true});}
+   stage='encrypt';const encrypted=encryptProfile(profile,config.userId,key);
+   stage='write';
+   await writeFile(root+'/profile.enc',encrypted,{mode:0o600});
+   if(evidence)await writeFile(root+'/qualification.enc',evidence,{mode:0o600});
+   await writeFile(root+'/result.json',JSON.stringify({status:'connected',verifiedAt,profileSha256:createHash('sha256').update(encrypted).digest('hex'),...(evidence?{qualificationSha256:createHash('sha256').update(evidence).digest('hex')}:{})}),{mode:0o600});
+  }catch(error){
+   closed=true;
+   const code=String(error?.code??error?.message??'error').replace(/[^A-Za-z0-9 _.:-]/g,'').slice(0,60);
+   await writeFile(root+'/result.json',JSON.stringify({status:'failed',stage,error:code}),{mode:0o600}).catch(()=>{});
+   await rm(root+'/profile',{recursive:true,force:true});key.fill(0);return {status:'closed'};
+  }
   await rm(root+'/profile',{recursive:true,force:true});key.fill(0);return {status:'connected'};
  }
  if(!lastFrame||command.frameId!==lastFrame.id)return {...await capture(),conflict:'screen_changed'};
