@@ -10,6 +10,7 @@ import {qualificationProgram} from '../../src/cloud/qualification-program';
 import {financialAuthDriver} from '../../src/cloud/financial-auth-driver';
 import {loginAgent} from '../../src/cloud/login-agent';
 import {qualificationReader} from '../../src/cloud/qualification-reader';
+import {registryReader} from '../../src/cloud/registry-reader';
 import {siteGuides,addressHosts} from '../../src/domain/applications';
 import {runnerHosts,runnerAudience,runnerAgentHosts} from '../../src/domain/secure-runner';
 
@@ -21,7 +22,7 @@ await rm(out,{recursive:true,force:true});
 await mkdir(out+'programs/domain',{recursive:true});await mkdir(out+'programs/cloud',{recursive:true});
 const files:Record<string,string>={
  'program-auth.mjs':authBrowserProgram,'program-apply.mjs':applicationProgram,'program-qualification.mjs':qualificationProgram,
- 'financial-driver.mjs':financialAuthDriver,'login-agent.mjs':loginAgent,'qualification-reader.mjs':qualificationReader,
+ 'financial-driver.mjs':financialAuthDriver,'login-agent.mjs':loginAgent,'qualification-reader.mjs':qualificationReader,'registry-reader.mjs':registryReader,
 };
 for(const [name,content] of Object.entries(files))await writeFile(out+'programs/'+name,content);
 await copyFile(src+'domain/browser-profile.ts',out+'programs/domain/browser-profile.ts');

@@ -11,15 +11,10 @@ const loginView='/co/coz/selectComplexLoginView.do';
 const buttons={account:['조회하기','조회'],ownership:['조회하기','조회'],restrictions:['청약제한사항 확인','조회하기','조회'],winning:['조회하기','조회'],household:[]};
 // A kind with no 조회 button (household) is only opened and read: no form step, no agent.
 const readOnly=kind=>!(buttons[kind]||[]).length;
-// 세대원 자동등록 (register): only with the person's separate consent, only on the 세대구성원
-// 등록/조회 page. Presses the page's own 자동등록 (주민등록 세대원 from 행정안전부) and, when it
-// filled the list, the page's 신청 완료; allows POST/navigation only under /ra/rab/ meanwhile.
-// It never types, never deletes, and never touches 청약 신청.
-const registerDir='/ra/rab/';
-export function createQualificationReader({context,sources,interact,agent=null,register=false}){
+export function createQualificationReader({context,sources,interact,agent=null}){
  const dirs=sources.map(s=>{const p=new URL(s.url).pathname;return p.slice(0,p.lastIndexOf('/')+1);});
  let state=fresh();
- function fresh(){return {registering:false,resultReached:false,submitted:false,blocked:false,blockedRequests:[],requests:[],dialogs:0,dialogMessages:[],blockedOther:[],errors:[]};}
+ function fresh(){return {resultReached:false,submitted:false,blocked:false,blockedRequests:[],requests:[],dialogs:0,dialogMessages:[],blockedOther:[],errors:[]};}
  function resultPath(url){return url.protocol==='https:'&&url.hostname==='www.applyhome.co.kr'&&dirs.some(d=>url.pathname.startsWith(d)&&/^select[A-Za-z0-9]*\.do$/.test(url.pathname.slice(d.length)));}
  function note(list,max,request,url){if(list.length<max)list.push((request.method()+' '+request.resourceType()+' '+url.hostname+url.pathname).slice(0,200));}
  function allows(request){
@@ -35,11 +30,11 @@ export function createQualificationReader({context,sources,interact,agent=null,r
    return ok;
   }
   const sourceURL=sources.some(s=>s.url===url.href)||(url.hostname==='www.applyhome.co.kr'&&url.pathname===loginView);
-  const result=(state.submitted&&resultPath(url))||(state.registering&&url.protocol==='https:'&&url.hostname==='www.applyhome.co.kr'&&url.pathname.startsWith(registerDir)&&/\.do$/.test(url.pathname));
+  const result=state.submitted&&resultPath(url);
   const method=request.method();
   const endpointOk=!url.pathname.endsWith('.do')||sourceURL||result;
   const methodOk=['GET','HEAD','OPTIONS'].includes(method)||(result&&method==='POST');
-  const navOk=!request.isNavigationRequest()||((!request.frame().parentFrame()||state.registering)&&(sourceURL||result));
+  const navOk=!request.isNavigationRequest()||(!request.frame().parentFrame()&&(sourceURL||result));
   const ok=safeHost&&endpointOk&&methodOk&&navOk;
   if(ok&&result&&method==='POST')state.resultReached=true;
   if(tracked&&safeHost)note(state.requests,20,request,url);
@@ -55,10 +50,7 @@ export function createQualificationReader({context,sources,interact,agent=null,r
    state.dialogs++;if(state.dialogMessages.length<3)state.dialogMessages.push(sanitize(d.message()));
    // Only a "run this lookup?" confirmation that follows our own 조회 click is accepted.
    const lookup=state.submitted&&d.type()==='confirm'&&/조회|확인하시겠/.test(d.message())&&!/신청|제출|삭제|취소|변경|저장|해지/.test(d.message());
-   // During 자동등록: its own "등록/불러오기/동의 요청" confirmations, never 삭제·청약 신청·해지.
-   const registration=state.registering&&d.type()==='confirm'&&/등록|세대|불러|동의|진행|완료|신청하시겠/.test(d.message())&&!/삭제|청약\s*신청|해지|탈퇴|취소하/.test(d.message());
-   if(state.registering&&state.registerDialogs.length<6)state.registerDialogs.push(d.type()+':'+sanitize(d.message()));
-   try{if(lookup||registration)await d.accept();else await d.dismiss();}catch{}
+   try{if(lookup)await d.accept();else await d.dismiss();}catch{}
   });
  }
  async function snapshot(p){
@@ -248,110 +240,6 @@ export function createQualificationReader({context,sources,interact,agent=null,r
   }
   return 'exhausted';
  }
- // Rows in the member table (header excluded) and the labels of controls, for the record.
- async function memberRows(p){return p.evaluate(()=>{const t=[...document.querySelectorAll('#subContent table,#content table')].find(t=>/관계/.test(t.rows[0]?.innerText||''));return t?Math.max(0,t.rows.length-1):-1;}).catch(()=>-1);}
- // Marks a visible control whose own text is exactly one of labels (anywhere on the page).
- async function mark(p,labels,attr){
-  return p.evaluate(({labels,attr})=>{
-   const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
-   const text=e=>(e.value||e.innerText||e.textContent||e.title||e.querySelector?.('img')?.alt||'').trim().replace(/\s+/g,' ');
-   const all=[...document.querySelectorAll('button,a,input[type=button],input[type=submit],[onclick]')].filter(visible);
-   for(const label of labels){const hit=all.filter(e=>text(e)===label||text(e).replace(/^[+\-]\s*/,'')===label).at(-1);
-    if(hit){hit.setAttribute(attr,'1');return {label,handler:String(hit.getAttribute('onclick')||hit.getAttribute('href')||'').match(/fn_[A-Za-z0-9_]+|[A-Za-z_][A-Za-z0-9_]{2,40}(?=\()/)?.[0]||''};}}
-   return {label:'',handler:'',controls:all.map(text).filter(t=>t&&t.length<=14&&!/\d{3}/.test(t)).slice(0,30)};
-  },{labels,attr}).catch(()=>({label:'',handler:'',controls:[]}));
- }
- // A provider-drawn layer asking to confirm the registration: press its 확인/예.
- async function confirmLayer(p){
-  return p.evaluate(()=>{
-   const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
-   for(const e of document.querySelectorAll('div,section,dialog,[role=dialog]')){
-    const st=getComputedStyle(e),r=e.getBoundingClientRect();
-    if(!['fixed','absolute'].includes(st.position)||st.display==='none'||!visible(e)||r.width<150||r.height<60)continue;
-    const text=(e.innerText||'').replace(/\s+/g,' ').trim();
-    if(text.length>400||!/등록|세대|동의|완료/.test(text)||/삭제|청약\s*신청|해지/.test(text))continue;
-    const ok=[...e.querySelectorAll('button,a,input[type=button]')].filter(visible).find(b=>/^(확인|예|등록)$/.test((b.value||b.textContent||'').trim()));
-    if(ok&&!ok.hasAttribute('data-zipchu-layer-ok')){ok.setAttribute('data-zipchu-layer-ok','1');return text.replace(/\d/g,'#').replace(/[가-힣]{2,4}\s*님/g,'○○님').slice(0,60);}
-   }
-   return null;
-  }).catch(()=>null);
- }
- async function settle(p){await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});await p.waitForLoadState('networkidle',{timeout:8000}).catch(()=>{});await p.waitForTimeout(1000);}
- async function press(p,attr,out){
-  state.registering=true;
-  try{await p.locator('['+attr+'="1"]').last().click({timeout:5000});}
-  catch{try{await p.locator('['+attr+'="1"]').last().evaluate(e=>e.click());out.steps.push('dom_click');}catch{out.steps.push('click_failed');return false;}}
-  await settle(p);
-  for(let i=0;i<3;i++){const layer=await confirmLayer(p);if(!layer)break;out.layers.push(layer);await p.locator('[data-zipchu-layer-ok="1"]').last().click({timeout:3000}).catch(()=>{});await settle(p);}
-  return true;
- }
- // Structure only: elements mentioning 자동/불러오기 (visible or not), inline script function
- // names, and visible layers' headings/buttons/labels. Digits masked; no table cells.
- async function probe(p){
-  return p.evaluate(()=>{
-   const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
-   const mask=s=>(s||'').replace(/\d/g,'#').replace(/\s+/g,' ').trim();
-   const auto=[...document.querySelectorAll('button,a,input,span,label,li,div')].filter(e=>e.children.length<=2&&/자동|불러오/.test(e.value||e.innerText||e.textContent||'')).slice(0,8)
-    .map(e=>(e.tagName.toLowerCase()+(visible(e)?'':'(hidden)')+':'+mask(e.value||e.textContent).slice(0,40)+':'+String(e.getAttribute('onclick')||'').slice(0,40)).slice(0,100));
-   const fns=[...new Set([...document.querySelectorAll('script:not([src])')].flatMap(s=>[...s.textContent.matchAll(/function\s+([A-Za-z_][A-Za-z0-9_]*)/g)].map(m=>m[1])))].filter(n=>/hshld|Hshld|auto|Auto|atmc|Atmc|mber|Mber|agre|Agre|add|Add|reg|Reg|save|Save|insert|Insert|crap|ML|ml4|sign|Sign|cert|Cert|doc|Doc|issu|Issu/.test(n)).slice(0,40);
-   const main=document.querySelector('#subContent')||document.querySelector('#content');
-   const layers=[...document.querySelectorAll('div,section,dialog,[role=dialog]')].filter(e=>{const st=getComputedStyle(e),r=e.getBoundingClientRect();return ['fixed','absolute'].includes(st.position)&&visible(e)&&st.display!=='none'&&r.width>=150&&r.height>=60&&!(main&&e.contains(main));}).slice(0,3)
-    .map(e=>({heading:mask(e.querySelector('h1,h2,h3,h4,.tit,.title')?.innerText).slice(0,30),buttons:[...e.querySelectorAll('button,a,input[type=button]')].filter(visible).map(b=>mask(b.value||b.textContent).slice(0,20)).filter(Boolean).slice(0,10),
-     labels:[...e.querySelectorAll('label,th,dt,legend')].filter(visible).map(b=>mask(b.innerText).slice(0,20)).filter(Boolean).slice(0,12),fields:[...e.querySelectorAll('input,select')].filter(visible).map(i=>(i.tagName.toLowerCase()+':'+(i.type||'')+':'+(i.name||i.id||'')).slice(0,40)).slice(0,10)}));
-   const rowControls=[...(main?.querySelectorAll('table tr:last-child input,table tr:last-child select,table tr:last-child button')??[])].filter(visible).map(i=>(i.tagName.toLowerCase()+':'+(i.type||'')+':'+(i.name||i.id||'')+':'+(['button','submit'].includes(i.type)||i.tagName==='BUTTON'?mask(i.value||i.textContent).slice(0,12):'')).slice(0,60)).slice(0,10);
-   // The page's own code for the add/자동서류 flow (site code; quoted Korean words masked).
-   const scriptText=[...document.querySelectorAll('script:not([src])')].map(s=>s.textContent).join('\n');
-   const srcOf=n=>{const i=scriptText.search(new RegExp('function\\s+'+n+'\\s*\\('));return i<0?'':scriptText.slice(i,i+1400).replace(/\d{4,}/g,'#').replace(/(['"])[가-힣]{2,4}\1/g,'"○○"');};
-   const code=Object.fromEntries(fns.filter(n=>/addLow|Scraping|addFamily|Auto|auto|Atmc|atmc/.test(n)).slice(0,6).map(n=>[n,srcOf(n)]));
-   const explain=[...document.querySelectorAll('div')].filter(e=>/자동서류/.test(e.textContent||'')&&e.querySelectorAll('div').length<4).map(e=>mask(e.textContent).slice(0,700))[0]||'';
-   // Who starts 자동서류발급: call sites and scripts that mention scraping/MagicLine.
-   const callers=[];for(const m of scriptText.matchAll(/Scraping|scraping|ML4Web|magicline|MagicLine|autoDoc|AutoDoc|fn_scrap|SCRAP/g)){if(callers.length>=12)break;const i=m.index;callers.push(scriptText.slice(Math.max(0,i-300),i+500).replace(/\d{4,}/g,'#').replace(/(['"])[가-힣]{2,4}\1/g,'"○○"'));}
-   const srcs=[...document.querySelectorAll('script[src]')].map(s=>s.src.slice(0,140)).slice(0,40);
-   const near=[...document.querySelectorAll('[onclick*=Scrap],[onclick*=scrap],[href*=Scrap],[onclick*=ML4],[id*=scrap],[id*=Scrap],[class*=scrap]')].slice(0,8).map(e=>e.outerHTML.slice(0,300).replace(/\d{4,}/g,'#'));
-   const iframes=[...document.querySelectorAll('iframe')].map(f=>(f.src||'').slice(0,140)+(visible(f)?'':'(hidden)')).slice(0,8);
-   return {auto:auto.slice(0,3),fns,layers,rowControls,popups:0,code,explain,callers,srcs,near,iframes};
-  }).catch(()=>null);
- }
- async function registerHousehold(p,source){
-  const out={attempted:true,done:false,steps:[],handlers:[],layers:[],dialogs:[],requests:[],blocked:[],controls:[],rowsBefore:await memberRows(p),rowsAfter:-1};
-  state.registerDialogs=[];
-  const seen=[];const onRequest=r=>{try{const u=new URL(r.url());if(u.hostname==='www.applyhome.co.kr'&&u.pathname.endsWith('.do')&&seen.length<15)seen.push(r.method()+' '+u.pathname);}catch{}};
-  context.on('request',onRequest);
-  try{
-   const autoLabels=['자동등록','자동 등록','세대원 자동등록','세대구성원 자동등록','자동등록하기','주민등록 세대원 불러오기','불러오기'];
-   let auto=await mark(p,autoLabels,'data-zipchu-register');
-   let base=out.rowsBefore;
-   if(!auto.label){
-    // 자동등록 may sit behind "+ 추가" (an add layer or row). Opening it saves nothing.
-    out.probe=await probe(p);
-    const add=await p.evaluate(()=>{const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
-     const hit=[...document.querySelectorAll('#subContent button,#subContent a,#subContent input[type=button],#content button,#content a')].filter(visible).find(e=>/\+\s*추가/.test((e.value||e.innerText||'').trim()));
-     if(hit){hit.setAttribute('data-zipchu-add','1');return String(hit.getAttribute('onclick')||hit.getAttribute('href')||'').match(/fn_[A-Za-z0-9_]+|[A-Za-z_][A-Za-z0-9_]{2,40}(?=\()/)?.[0]||'add';}return '';}).catch(()=>'');
-    if(!add){out.steps.push('auto_missing');out.controls=auto.controls||[];return out;}
-    out.handlers.push(add);
-    if(!await press(p,'data-zipchu-add',out))return out;
-    out.steps.push('add_opened');
-    base=await memberRows(p);out.steps.push('rows_after_add:'+base);
-    out.probeAfterAdd=await probe(p);
-    auto=await mark(p,autoLabels,'data-zipchu-register');
-    if(!auto.label){out.steps.push('auto_missing');out.controls=auto.controls||[];return out;}
-   }
-   out.handlers.push(auto.handler);
-   if(!await press(p,'data-zipchu-register',out))return out;
-   out.steps.push('auto');
-   const filled=await memberRows(p);out.steps.push('rows:'+filled);
-   // 신청 완료 only when 자동등록 put members in the list (nothing to save otherwise).
-   const save=filled>base?await mark(p,['신청 완료','신청완료','등록 완료','등록완료','저장'],'data-zipchu-register-save'):{label:'',handler:'',controls:[]};
-   if(save.label){out.handlers.push(save.handler);if(await press(p,'data-zipchu-register-save',out))out.steps.push('save:'+save.label);}
-   else out.controls=save.controls||[];
-   state.registering=false;
-   await p.goto(source.url,{waitUntil:'domcontentloaded',timeout:25000});await settle(p);
-   out.rowsAfter=await memberRows(p);
-   out.done=!out.steps.includes('click_failed')&&!state.blockedRequests.length&&!state.registerDialogs.some(m=>/실패|오류|불가|없습니다|할 수 없/.test(m));
-   return out;
-  }catch{out.steps.push('error');return out;}
-  finally{state.registering=false;context.off('request',onRequest);out.dialogs=state.registerDialogs.slice(0,6);out.requests=seen;out.blocked=state.blockedRequests.slice(0,5);}
- }
  async function read(source){
   state=fresh();
   const p=await context.newPage();watch(p);
@@ -364,8 +252,6 @@ export function createQualificationReader({context,sources,interact,agent=null,r
    if(!response||response.status()!==200)throw new Error('source_unavailable');
    await p.waitForLoadState('networkidle',{timeout:5000}).catch(()=>{});
    let target=p;
-   let registration;
-   if(register&&source.kind==='household'&&!(await snapshot(p)).login)registration=await registerHousehold(p,source);
    if(interact&&!readOnly(source.kind)){
     const before=await snapshot(p);
     if(!before.login){
@@ -400,7 +286,7 @@ export function createQualificationReader({context,sources,interact,agent=null,r
    // After our completed read step the remaining 조회 button is not a pending action;
    // the classifier still requires the report wording and a table.
    const interactive=(step.attempted&&step.ok&&!state.blocked&&state.dialogs===0)||looksDone(snap,source)?false:page.interactive;
-   return {kind:source.kind,checkedAt:new Date().toISOString(),...(registration?{registration}:{}),page:{...page,resultReached:state.resultReached,interactive,blocked:looksDone(snap,source)?false:(registration?false:state.blocked||(state.dialogs>0&&!(step.ok&&state.submitted)))},
+   return {kind:source.kind,checkedAt:new Date().toISOString(),page:{...page,resultReached:state.resultReached,interactive,blocked:looksDone(snap,source)?false:state.blocked||(state.dialogs>0&&!(step.ok&&state.submitted))},
     diagnostic:{controls,fields,choices,path,hasRoot,tableHeads,textLength,layers,blockedRequests:state.blockedRequests.slice(0,10),requests:state.requests.slice(0,20),dialogs:state.dialogs,dialogMessages:state.dialogMessages,blockedOther:state.blockedOther,errors:state.errors,agent:agent?{result:agentResult,trace:trace.slice(0,10)}:undefined,
      step:{attempted:step.attempted,ok:step.ok,reason:String(step.reason||'').slice(0,40),steps:(step.steps||[]).map(s=>String(s).slice(0,40)).slice(0,10),clicked:String(step.clicked||'').slice(0,20)}}};
   }catch{return {kind:source.kind,checkedAt:new Date().toISOString(),error:'source_unavailable'};}

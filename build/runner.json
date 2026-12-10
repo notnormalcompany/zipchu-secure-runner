@@ -1,5 +1,5 @@
 {
- "release": "e0360f75d6f6",
+ "release": "feaf91510405",
  "audience": "https://zipchu.com/secure-runner",
  "kmsKeyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
  "wipAudience": "//iam.googleapis.com/projects/900589487410/locations/global/workloadIdentityPools/secure-runner/providers/attestation",
@@ -13,7 +13,8 @@
    "static.applyhome.co.kr",
    "netfunnel.applyhome.co.kr",
    "static.nid.naver.com",
-   "*.yeskey.or.kr"
+   "*.yeskey.or.kr",
+   "*.gov.kr"
   ],
   "qualification": [
    "www.applyhome.co.kr",

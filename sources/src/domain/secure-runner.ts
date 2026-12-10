@@ -3,7 +3,8 @@
 export const runnerAudience='https://zipchu.com/secure-runner';
 export const runnerAgentHosts=['aiplatform.googleapis.com'];
 export const runnerHosts={
- auth:['www.applyhome.co.kr','static.applyhome.co.kr','netfunnel.applyhome.co.kr','static.nid.naver.com','*.yeskey.or.kr'],
+ // *.gov.kr: 정부24 주민등록표 등본 열람 (plus.gov.kr login, www.gov.kr 민원, static/macro), with separate consent.
+ auth:['www.applyhome.co.kr','static.applyhome.co.kr','netfunnel.applyhome.co.kr','static.nid.naver.com','*.yeskey.or.kr','*.gov.kr'],
  qualification:['www.applyhome.co.kr','static.applyhome.co.kr','netfunnel.applyhome.co.kr','static.nid.naver.com'],
  applyExtra:['*.yeskey.or.kr'],
 };

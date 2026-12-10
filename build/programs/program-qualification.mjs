@@ -13,7 +13,7 @@ let context;
 try{
  if(config.restore){await restoreProfile(root+'/profile',decryptProfile(await readFile(root+'/restore.enc'),config.userId,key));await rm(root+'/restore.enc');}
  else await mkdir(root+'/profile',{mode:0o700});
- context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:1280,height:900},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
+ context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-blink-features=AutomationControlled','--disable-dev-shm-usage',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:1280,height:900},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
  const cookies=await loadSessionCookies(root+'/profile');if(cookies.length)await context.addCookies(cookies);
  const reader=createQualificationReader({context,sources:config.sources,interact:!!config.interact,agent:config.agent??null});
  await context.route('**/*',route=>reader.allows(route.request())?route.continue():route.abort('blockedbyclient'));

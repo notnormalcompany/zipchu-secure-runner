@@ -8,6 +8,7 @@ import {encryptProfile,decryptProfile,sealBytes} from './domain/browser-profile.
 import {collectProfile,restoreProfile,saveSessionCookies,loadSessionCookies} from './cloud/browser-profile-files.ts';
 import {createFinancialDriver} from './financial-driver.mjs';
 import {createQualificationReader} from './qualification-reader.mjs';
+import {createRegistryReader} from './registry-reader.mjs';
 import {createLoginAgent} from './login-agent.mjs';
 const root=process.env.ZIPCHU_ROOT||'/vercel/sandbox/zipchu-auth';
 const config=JSON.parse(await readFile(root+'/config.json','utf8'));
@@ -21,6 +22,9 @@ const login='https://www.applyhome.co.kr/co/coz/selectComplexLoginView.do';
 const account='https://www.applyhome.co.kr/co/cob/selectSubscrptLmttCnList.do';
 const allowed=new Set(['www.applyhome.co.kr','static.applyhome.co.kr','4user.yeskey.or.kr','cert.yeskey.or.kr','static.nid.naver.com','netfunnel.applyhome.co.kr']);
 let context,page,dialog=null,lastFrame=null,lastView=null,queue=Promise.resolve(),closed=false,revision=0,collecting=false,reader=null;
+// 정부24 등본 열람 after the 청약홈 lookup (separate consent, separate PIN use).
+let registry=null,registryDriver=null,collectedPages=null,verifiedAt=null;
+const registryActive=()=>!!registry&&['login','read'].includes(registry.phase());
 // While 집츄 is entering stored values, every input and keypad is painted over
 // in screenshots, so neither the person's screen stream nor any saved frame
 // ever carries a resident number, PIN, phone number or name typed by 집츄.
@@ -35,7 +39,8 @@ function attach(p){
  p.on('request',r=>{if(r.resourceType()==='image')pending.add(r);});
  p.on('requestfinished',r=>pending.delete(r));
  p.on('requestfailed',r=>pending.delete(r));
- p.on('dialog',d=>{dialog=d;revision++;});
+ // During 정부24 the registry reader answers its own dialogs (열람 신청 only).
+ p.on('dialog',d=>{if(registryActive())return;dialog=d;revision++;});
  p.on('framenavigated',f=>{if(f===p.mainFrame()){revision++;lastFrame=null;}});
  p.on('close',()=>{revision++;lastFrame=null;});
 }
@@ -98,25 +103,49 @@ async function verified(){
 async function collectQualification(){
  const sources=config.collect?.sources??[];
  if(!sources.length||!config.collect.binding)return null;
- reader=createQualificationReader({context,sources,interact:!!config.collect.interact,agent:config.collect.agent??null,register:config.collect.registerHousehold===true});
+ reader=createQualificationReader({context,sources,interact:!!config.collect.interact,agent:config.collect.agent??null});
  collecting=true;const pages=[];
  try{for(const source of sources)pages.push(await reader.read(source));}
  finally{collecting=false;}
- return sealBytes(Buffer.from(JSON.stringify({pages})),resultKey,config.collect.binding);
+ return pages;
+}
+function sealEvidence(pages,registryResult){
+ if(!pages||!config.collect?.binding)return null;
+ return sealBytes(Buffer.from(JSON.stringify({pages,...(registryResult?{registry:registryResult}:{})})),resultKey,config.collect.binding);
 }
 async function act(command){
  if(closed)return {status:'closed'};
  if(command.action==='view')return capture();
  if(command.action==='cancel'){closed=true;await context.close();await rm(root+'/profile',{recursive:true,force:true});key.fill(0);return {status:'cancelled'};}
  if(command.action==='verify'){
-  if(!await verified())return {...await capture(),verification:'authentication_required'};
-  const verifiedAt=new Date().toISOString();
+  let registryResult=null;
+  if(registry&&registry.phase()==='login'){
+   // Waiting on the 정부24 금융인증서 login (the server supplies the PIN as a
+   // separate use). Read once signed in; give up after the budget and finish
+   // the 청약홈 result without it.
+   if(await registry.signedIn()){
+    const viewer=await registry.read();
+    registryResult={status:viewer?'done':'failed',diagnostic:registry.diagnostic(),capture:viewer};
+   }else if(!registry.expired()&&!registry.diagnostic().steps.some(x=>/^(goto_failed|fincert_button_missing|fincert_click_failed)$/.test(x)))return {...await capture(),verification:'registry_required'};
+   else registryResult={status:'failed',diagnostic:{...registry.diagnostic(),expired:true,where:await registry.where()},capture:null};
+   await registry.close();
+  }else{
+   if(!await verified())return {...await capture(),verification:'authentication_required'};
+   verifiedAt=new Date().toISOString();
+   try{collectedPages=await collectQualification();}catch{collectedPages=null;}
+   if(collectedPages&&config.collect?.registry){
+    registry=createRegistryReader({context,agent:config.collect.agent??config.loginAgent??null});
+    registryDriver=createFinancialDriver({current,waitForImages,dialog:()=>dialog});
+    try{await registry.start();return {...await capture(),verification:'registry_required'};}
+    catch{registryResult={status:'failed',diagnostic:registry.diagnostic(),capture:null};}
+   }
+  }
   let evidence=null,stage='collect';
   // Every step after a verified login ends in a result file: a failure names
   // its stage (no page content or values) instead of leaving a closed browser
   // with nothing for the server to read.
   try{
-   try{evidence=await collectQualification();}catch{evidence=null;}
+   try{evidence=sealEvidence(collectedPages,registryResult);}catch{evidence=null;}
    stage='cookies';await saveSessionCookies(root+'/profile',await context.cookies()).catch(()=>{});
    stage='close';closed=true;await context.close().catch(()=>{});
    stage='profile';
@@ -169,10 +198,11 @@ const driver=createFinancialDriver({current,waitForImages,dialog:()=>dialog});
 // click; the fixed driver runs again on the next step. Credentials never reach it.
 const assistant=config.loginAgent?createLoginAgent({current,agent:config.loginAgent,dialog:()=>dialog,answerDialog:async accept=>{const d=dialog;dialog=null;revision++;if(accept)await d.accept();else await d.dismiss();await new Promise(r=>setTimeout(r,300));}}):null;
 // Screen check without any secret: the server decrypts only after {need}.
+const activeDriver=()=>registryActive()&&registryDriver?registryDriver:driver;
 async function inspect(){
- const r=await driver.inspect().catch(()=>({status:'waiting',pinAttempted:false,reason:'unsupported_screen'}));
+ const r=await activeDriver().inspect().catch(()=>({status:'waiting',pinAttempted:false,reason:'unsupported_screen'}));
  if(r.need)return {need:true};
- if(assistant&&r.status==='waiting'&&!r.pinAttempted&&['unsupported_screen','cloud_connection'].includes(r.reason)){
+ if(assistant&&!registryActive()&&r.status==='waiting'&&!r.pinAttempted&&['unsupported_screen','cloud_connection'].includes(r.reason)){
   const outcome=await assistant.step().catch(()=>'error');
   if(outcome==='acted')return {status:'progress',pinAttempted:false};
  }
@@ -180,8 +210,8 @@ async function inspect(){
 }
 async function automate(credentials){
  secretUntil=Date.now()+180000;
- const result=await driver(credentials);
- if(assistant&&result.status==='waiting'&&!result.pinAttempted&&['unsupported_screen','cloud_connection'].includes(result.reason)){
+ const result=await activeDriver()(credentials);
+ if(assistant&&!registryActive()&&result.status==='waiting'&&!result.pinAttempted&&['unsupported_screen','cloud_connection'].includes(result.reason)){
   const outcome=await assistant.step().catch(()=>'error');
   if(outcome==='acted')return {status:'progress',pinAttempted:false};
  }
@@ -190,13 +220,15 @@ async function automate(credentials){
 try{
  if(config.restore){const bytes=await readFile(root+'/restore.enc');await restoreProfile(root+'/profile',decryptProfile(bytes,config.userId,key));await rm(root+'/restore.enc');}
  else await mkdir(root+'/profile',{mode:0o700});
- context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:390,height:760},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
+ context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-blink-features=AutomationControlled','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:390,height:760},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
  const savedCookies=await loadSessionCookies(root+'/profile');
  if(savedCookies.length)await context.addCookies(savedCookies);
  await context.route('**/*',route=>{
   const request=route.request();
   // Qualification reads: fixed source pages and their own read step only.
   if(collecting)return reader?.allows(request)?route.continue():route.abort('blockedbyclient');
+  // 정부24 등본 열람: gov.kr and the 금융인증서 window only.
+  if(registryActive())return registry.allows(request)?route.continue():route.abort('blockedbyclient');
   if(!allowedURL(request.url())||(!['GET','HEAD','OPTIONS'].includes(request.method())&&!writableURL(request.url())))return route.abort('blockedbyclient');
   // During authentication, navigation stays in login/provider/account surfaces.
   if(request.isNavigationRequest()&&!request.frame().parentFrame()&&new URL(request.url()).hostname==='www.applyhome.co.kr'&&!/^\/(co\/co[azb]\/|sign\/)/.test(new URL(request.url()).pathname))return route.abort('blockedbyclient');

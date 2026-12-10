@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:dcee713b860ab6fb4dc076d59557ea0e518548cc515fd2436f87a408c1d94ebd",
+  "release": "feaf91510405",
+  "publishedAt": "2026-12-10T09:35:28.134Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/feaf91510405",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "정부24 주민등록표 등본 열람(별도 동의), 자동화 표시 끔"
+ },
+ {
   "digest": "sha256:805f4b710342335c1b8b124c8e5a184ae0eb21311b65c966f19595fa5a062394",
   "release": "e0360f75d6f6",
   "publishedAt": "2026-12-10T08:13:48.807Z",

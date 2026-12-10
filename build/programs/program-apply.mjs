@@ -274,7 +274,7 @@ try{
   catch{await mkdir(root+'/profile',{mode:0o700,recursive:true});}
   finally{dataKey.fill(0);await rm(root+'/restore.enc',{force:true});}
  }else await mkdir(root+'/profile',{mode:0o700,recursive:true});
- context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:390,height:760},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
+ context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-blink-features=AutomationControlled','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:390,height:760},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
  if(restored){const saved=await loadSessionCookies(root+'/profile').catch(()=>[]);if(saved.length)await context.addCookies(saved).catch(()=>{});}
  await context.route('**/*',route=>{
   const r=route.request();
