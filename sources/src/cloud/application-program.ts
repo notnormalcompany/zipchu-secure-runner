@@ -299,10 +299,25 @@ function guidedChoice(p,obs,request){
  return {summary:'허용되지 않은 연습 항목'};
 }
 async function step({allowSubmit,practice}){
- if(blockedSelection)return {state:'needs_user',message:(lhReview?'LH 입력 확인':'SH 단지 선택')+' 후 미확인 요청 차단 · '+blockedSelection};
  if(closed)return {state:'failed',message:'closed'};
  const p=current();page=p;
  const info=()=>{try{const u=new URL(p.url());return {host:u.hostname,path:u.pathname.slice(0,300),title:''};}catch{return null;}};
+ // Background requests stay blocked. A loaded TEST review can still
+ // be read without consulting the model, clicking or authorizing a write.
+ if(lhReview&&practiceDraftUsed&&!dialog&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04_2.do'){
+  await p.waitForLoadState('domcontentloaded',{timeout:5000}).catch(()=>{});
+  if(dialog)return {state:'needs_user',message:'LH 검토 화면 안내 확인 필요',page:info()};
+  const buttons=await p.evaluate(()=>Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],input[type=image],[role=button]'))
+   .filter(e=>e.getClientRects().length&&!e.closest('header,nav,footer')&&getComputedStyle(e).visibility!=='hidden')
+   .map(e=>(e.innerText||e.value||e.title||e.alt||e.querySelector('img')?.alt||'').replace(/\s/g,''))
+   .filter(t=>/^(?:최종|청약|신청|서|제출|전자|서명|하기|완료|접수|다음|단계|확인|수정|이전|내용|정보|및|작성|연습|등록|저장|동의|입력|인증|공동|인증서|금융|진행|취소|돌아가기|\(|\)|·|\/)+$/.test(t)&&t.length<=36));
+  const text=await pageText(p);
+  const final=buttons.some(t=>/제출|전자서명|신청완료|청약완료|신청하기|접수하기/.test(t)&&!/취소|수정/.test(t));
+  const verified=final&&matches(text)&&(!blockedSelection||blockedSelection==='nfsetting.json');
+  const labels=[...new Set(buttons)].sort((a,b)=>Number(/제출|서명/.test(b))-Number(/제출|서명/.test(a))).slice(0,8);
+  return {state:verified?'ready':'needs_user',page:info(),message:'LH 검토 화면 · '+(labels.join(', ')||'제출 버튼 미확인')+(verified?'':' · 확인 필요')+(blockedSelection?' · 차단 '+blockedSelection:''),summary:verified?text.slice(0,4000):undefined};
+ }
+ if(blockedSelection)return {state:'needs_user',message:(lhReview?'LH 입력 확인':'SH 단지 선택')+' 후 미확인 요청 차단 · '+blockedSelection};
  // A pending site dialog blocks every page read: answer it before anything else.
  if(dialogNotice&&dialogNotice!=='로그인 완료')return {state:'needs_user',message:dialogNotice,page:info()};
  if(reviewDialog){
@@ -462,19 +477,6 @@ async function decide(p,info,allowSubmit,practice){
   obs.elements=obs.elements.filter(t=>!/^거주시작일입력$/.test(t.text.replace(/\s/g,'')));
  if(config.site.site==='lh'&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do'){
   obs.elements=obs.elements.filter(t=>!/(?:SMS|문자(?:메시지)?)(?:.*)(?:수신|동의)|(?:선택|마케팅|광고).*동의|동의.*\(선택\)/i.test(t.text.replace(/\s/g,'')));
- }
- // Inspect the actual review controls without relying on the model to
- // distinguish a submission button from a link back to the input page.
- if(lhReview&&practiceDraftUsed&&!d&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04_2.do'){
-  const buttons=await p.evaluate(()=>Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit]'))
-   .filter(e=>e.getClientRects().length&&!e.closest('header,nav,footer')&&getComputedStyle(e).visibility!=='hidden')
-   .map(e=>(e.innerText||e.value||e.title||'').replace(/\s/g,''))
-   .filter(t=>/^(?:최종)?(?:청약)?(?:신청서?)?(?:제출(?:하기)?|전자서명|서명하기|신청완료|청약완료|청약신청하기|신청하기|접수하기|청약신청완료|청약신청서제출)$/.test(t)));
-  if(buttons.length){
-   const text=await pageText(p);
-   const verified=matches(text);
-   return {state:verified?'ready':'needs_user',page:info(),message:'LH 검토 화면 · '+[...new Set(buttons)].join(', ')+(verified?'':' · 계획 일치 확인 필요'),summary:verified?text.slice(0,4000):undefined};
-  }
  }
  const formAction=!d&&!practice&&lhApplicantAction(p,obs);
  let decision;
