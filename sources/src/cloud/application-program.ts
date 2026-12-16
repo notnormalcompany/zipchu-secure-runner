@@ -79,7 +79,7 @@ function lhReviewRequest(r){
      u.pathname==='/lhapply/apply/rtho/updateTmpLsSbscRqsInfCsr.do'&&explicitTestRequest(r,u)){
    practiceDraftUsed=true;return true;
   }
-  if(u.pathname==='/lhapply/apply/rtho/rthoLs05.do'&&r.isNavigationRequest())return true;
+  if(practiceDraftUsed&&u.pathname==='/lhapply/apply/rtho/rthoLs04_2.do'&&r.isNavigationRequest()&&r.frame()===page.mainFrame())return true;
  }
  if(!blockedSelection&&['document','xhr','fetch'].includes(r.resourceType()))blockedSelection=u.pathname.split('/').pop().replace(/[^A-Za-z0-9_.]/g,'').slice(0,60)||'unknown';
  return false;
@@ -462,6 +462,19 @@ async function decide(p,info,allowSubmit,practice){
   obs.elements=obs.elements.filter(t=>!/^거주시작일입력$/.test(t.text.replace(/\s/g,'')));
  if(config.site.site==='lh'&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do'){
   obs.elements=obs.elements.filter(t=>!/(?:SMS|문자(?:메시지)?)(?:.*)(?:수신|동의)|(?:선택|마케팅|광고).*동의|동의.*\(선택\)/i.test(t.text.replace(/\s/g,'')));
+ }
+ // Inspect the actual review controls without relying on the model to
+ // distinguish a submission button from a link back to the input page.
+ if(lhReview&&practiceDraftUsed&&!d&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04_2.do'){
+  const buttons=await p.evaluate(()=>Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit]'))
+   .filter(e=>e.getClientRects().length&&!e.closest('header,nav,footer')&&getComputedStyle(e).visibility!=='hidden')
+   .map(e=>(e.innerText||e.value||e.title||'').replace(/\s/g,''))
+   .filter(t=>/^(?:최종)?(?:청약)?(?:신청서?)?(?:제출(?:하기)?|전자서명|서명하기|신청완료|청약완료|청약신청하기|신청하기|접수하기|청약신청완료|청약신청서제출)$/.test(t)));
+  if(buttons.length){
+   const text=await pageText(p);
+   const verified=matches(text);
+   return {state:verified?'ready':'needs_user',page:info(),message:'LH 검토 화면 · '+[...new Set(buttons)].join(', ')+(verified?'':' · 계획 일치 확인 필요'),summary:verified?text.slice(0,4000):undefined};
+  }
  }
  const formAction=!d&&!practice&&lhApplicantAction(p,obs);
  let decision;
