@@ -10,6 +10,9 @@ COPY chromium-shim ./node_modules/@sparticuz/chromium
 COPY host.mjs Caddyfile ./
 COPY build ./build
 RUN for i in $(seq 1 16); do useradd --uid $((20000+i)) --no-create-home --shell /usr/sbin/nologin zs$i; done
+# Generated code is public. Session data lives separately in private tmpfs.
+RUN chmod 755 /app/build && chmod -R a+rX /app/build/programs && \
+    runuser -u zs1 -- sh -ec 'for f in /app/build/programs/*.mjs /app/build/programs/*/*.ts; do test -r "$f"; node --experimental-strip-types --check "$f"; done'
 LABEL "tee.launch_policy.allow_env_override"="RUNNER_TOKEN_SHA256,RUNNER_DOMAIN,RUNNER_MAX_SESSIONS"
 LABEL "tee.launch_policy.allow_mount_destinations"="/work:/tmp"
 LABEL "tee.launch_policy.log_redirect"="always"
