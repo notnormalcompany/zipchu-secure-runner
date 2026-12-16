@@ -36,7 +36,7 @@ const housingLink=text=>/^(청약하기|청약신청)$/.test(text.replace(/\s/g,
 
 // In a dry run, lock requests before inspecting that control. No general
 // application POST, signature or write is permitted beyond this point.
-let shSelectionRoot='',blockedSelection='',reviewDialog=null,lhReview=false;
+let shSelectionRoot='',blockedSelection='',reviewDialog=null,lhReview=false,shNextPage='';
 const lhInputPage=p=>config.site.site==='lh'&&config.mode==='practice'&&practiceOpened&&pinAt.login&&
  config.site.practiceStart==='https://apply.lh.or.kr/lhapply/apply/rtho/rtho01.do?mi=1302&viewType=TEST'&&
  p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do';
@@ -59,6 +59,12 @@ function lhReadOnly(r){
 function shReadOnly(r){
  const u=new URL(r.url());
  if(r.method()==='GET'&&['image','font','stylesheet','script'].includes(r.resourceType())&&!u.pathname.endsWith('.do'))return true;
+ // These two SH selection confirmations open the common information
+ // page via form navigation. Consume the permission on the first request.
+ if(shNextPage&&u.origin==='https://www.i-sh.co.kr'&&u.pathname.startsWith('/app/')&&u.pathname.endsWith('/'+shNextPage)&&
+    r.isNavigationRequest()&&r.frame()===page.mainFrame()&&['GET','POST'].includes(r.method())){
+  shNextPage='';return true;
+ }
  if(u.origin==='https://www.i-sh.co.kr'&&u.pathname===shSelectionRoot+'appNotiUser_hsMast.do'&&r.isNavigationRequest()&&['POST','GET'].includes(r.method()))return true;
  if(!blockedSelection&&['document','xhr','fetch'].includes(r.resourceType())){
   const file=u.pathname.split('/').pop();
@@ -130,12 +136,13 @@ async function observe(p){
    const controls=[...scope.querySelectorAll('a,button,input,select,textarea,label,[role=button],[onclick]')]
     .filter(e=>visible(e)&&!e.closest(secure));
    const inView=e=>{const r=e.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;};
+   const order=new Map(controls.map((e,i)=>[e,i]));
    if(controls.length>100){
     const priority=new Map(controls.map(e=>[e,(inView(e)?0:1)+(e.closest('header,nav,footer')?2:0)]));
     controls.sort((a,b)=>priority.get(a)-priority.get(b));
    }
    for(const e of controls){
-    if(items.length>=100)break;
+    if(items.length>=(location.pathname==='/lhapply/apply/rtho/rthoLs04.do'?180:100))break;
     if(e.tagName==='INPUT'&&['hidden','password'].includes(e.type))continue;
     const kind=e.tagName.toLowerCase()+(e.tagName==='INPUT'?':'+e.type:'');
     let text=e.tagName==='SELECT'?labelOf(e):e.tagName==='INPUT'||e.tagName==='TEXTAREA'?labelOf(e):(e.innerText||e.getAttribute('aria-label')||e.title||e.querySelector('img')?.alt||'');
@@ -147,6 +154,7 @@ async function observe(p){
     if(controls.length>100)item.inView=inView(e);
     if(e===focused)item.focused=true;
     if(e.matches('input,select,textarea')){
+     if(/휴대(전화|폰)/.test(text.replace(/\s/g,'')))item.order=order.get(e);
      const row=e.closest('tr');
      const heading=row?.querySelector('th')?.innerText;
      if(heading)item.row=mask(heading).slice(0,45);
@@ -274,6 +282,10 @@ async function step({allowSubmit,practice}){
   const kind=d===dialog&&reviewKind(d,p);
   if(kind){
    lhReview=kind==='lh';
+   if(kind==='sh'){
+    if(shSelectionRoot.includes('/m_27/'))shNextPage='aply_nleas_sinnaemedical_comm.do';
+    if(shSelectionRoot.includes('/m_32/'))shNextPage='aply_srent_prior_comm.do';
+   }
    dialog=null;await d.accept();
    await new Promise(resolve=>setTimeout(resolve,1500));
    return {state:'progress',message:kind==='sh'?'SH 주택형 선택 확인':'LH 신청서 입력 확인',page:info()};
@@ -351,10 +363,76 @@ async function step({allowSubmit,practice}){
  }
  return decide(p,info,allowSubmit,practice);
 }
+// LH renders household relationship and number of people separately. Use
+// approved values only when exactly one matching control and option exist.
+function lhApplicantAction(p,obs){
+ if(config.site.site!=='lh'||!pinAt.login||lhReview)return;
+ const url=p.url().split(/[?#]/)[0];
+ if(url!=='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do'&&url!=='https://apply.lh.or.kr/lhapply/apply/addrSrch_pop.do')return;
+ const fields=obs.elements.filter(t=>obs.frames[t.frame]===p.mainFrame());
+ const applicant=config.applicant||{},size=Number(applicant['세대원 수(본인 포함)']);
+ const choose=(pattern,options,why)=>{
+  const controls=fields.filter(t=>t.kind==='select'&&pattern.test(t.text.replace(/\s/g,'')));
+  if(controls.length!==1)return;
+  const t=controls[0],values=t.options.filter(o=>options.includes(o.replace(/\s/g,'')));
+  if(values.length===1&&t.value!==values[0]&&/^(선택|선택하세요|선택해주세요|[- ]*)$/.test((t.value||'').replace(/[\s-]/g,'')))
+   return {action:'select',ref:t.ref,option:values[0],why};
+ };
+ const previous=trace.at(-1);
+ const safe=action=>action&&!(previous?.action===action.action&&previous.why===action.why);
+ if(url.endsWith('/addrSrch_pop.do')){
+  const inputs=fields.filter(t=>t.kind==='input:text'&&!t.readOnly);
+  const detail=inputs.find(t=>/상세주소/.test(t.text.replace(/\s/g,'')));
+  const search=fields.filter(t=>t.text.trim()==='검색');
+  if(!detail&&inputs.length===1&&search.length===1&&fill.addressSearch){
+   if(!inputs[0].value)return {action:'type',ref:inputs[0].ref,fill:'addressSearch',why:'도로명과 건물번호로 검색 준비'};
+   if(previous?.why==='도로명과 건물번호로 검색 준비')return {action:'click',ref:search[0].ref,why:'도로명 검색'};
+  }
+  if(detail&&!detail.value&&fill.addressDetail&&fields.some(t=>t.readOnly&&t.value&&fill.addressSearch&&t.value.includes(fill.addressSearch)))
+   return {action:'type',ref:detail.ref,fill:'addressDetail',why:'도로명 일치 확인 후 상세주소 입력'};
+  return;
+ }
+ if(size===1&&applicant['세대주 여부']==='예'){
+  const a=choose(/세대주?.*관계/,['본인'],'세대주와의 관계 선택');
+  if(safe(a))return a;
+ }
+ if(Number.isInteger(size)&&size>0){
+  const a=choose(/가구원?수|가구.*선택/,[size+'인',size+'명'],'가구원 수 선택');
+  if(safe(a))return a;
+ }
+ const mobile=fields.filter(t=>/휴대(전화|폰)/.test(t.text.replace(/\s/g,''))&&['select','input:text','input:tel','input:number'].includes(t.kind)).sort((a,b)=>a.order-b.order);
+ if(mobile.length===3&&mobile[0].kind==='select'&&mobile.slice(1).every(t=>!t.readOnly&&t.kind!=='select')&&fill.phoneFirst&&fill.phoneMiddle&&fill.phoneLast){
+  const first=choose(/휴대(전화|폰)/,[fill.phoneFirst],'휴대전화 앞자리 선택');
+  if(safe(first))return first;
+  if(mobile[0].value===fill.phoneFirst){
+   for(const [i,key] of [[1,'phoneMiddle'],[2,'phoneLast']]){
+    const a={action:'type',ref:mobile[i].ref,fill:key,why:i===1?'휴대전화 가운데 자리 입력':'휴대전화 끝자리 입력'};
+    if(!mobile[i].value&&safe(a))return a;
+   }
+  }
+ }
+ const bank=applicant['청약통장 가입은행'];
+ if(bank){
+  const radios=fields.filter(t=>t.kind==='input:radio'&&t.text.replace(/\s/g,'')===bank.replace(/\s/g,''));
+  const a={action:'check',ref:radios[0]?.ref,why:'저장된 청약통장 가입은행 선택'};
+  if(radios.length===1&&!radios[0].checked&&safe(a))return a;
+ }
+}
 async function decide(p,info,allowSubmit,practice){
  if(++steps>90)return {state:'needs_user',message:'단계가 너무 많아 멈췄어요.',page:info()};
  const d=dialog;
  const obs=d?{frames:[],elements:[],texts:[]}:await observe(p);
+ // An LH alert blocks the DOM. Never ask the model to fill a field while
+ // there are no controls to inspect. Preserve the notice for the next step.
+ if(!practice&&config.site.site==='lh'&&pinAt.login&&!submitClicked&&d?.type()==='alert'){
+  trace.push({action:'notice',message:mask(d.message()).slice(0,180)});
+  dialog=null;await d.dismiss();
+  await new Promise(resolve=>setTimeout(resolve,400));
+  return {state:'progress',message:'LH 안내 확인 후 입력란 다시 확인',page:info()};
+ }
+ if(config.site.site==='lh'&&config.plan.residence==='기타지역'&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do')
+  obs.elements=obs.elements.filter(t=>!/^거주시작일입력$/.test(t.text.replace(/\s/g,'')));
+ const formAction=!d&&!practice&&lhApplicantAction(p,obs);
  let decision;
  if(practice?.action==='housing'&&shHousingPage(p)&&!shSelectionRoot&&!dialog){
   const links=obs.elements.filter(t=>housingLink(t.text)&&obs.frames[t.frame]===p.mainFrame());
@@ -368,7 +446,8 @@ async function decide(p,info,allowSubmit,practice){
  }else if(practice&&guidedPractice(p)){
   decision=guidedChoice(p,obs,practice);
   if(decision.summary!==undefined){steps--;return {state:'progress',page:info(),message:'연습 항목',summary:decision.summary};}
- }else if(!config.agent)return {state:'needs_user',message:'청약연습 경로 확인 필요',page:info()};
+ }else if(formAction)decision=formAction;
+ else if(!config.agent)return {state:'needs_user',message:'청약연습 경로 확인 필요',page:info()};
  else try{decision=await ask([{role:'system',content:system()},{role:'user',content:JSON.stringify({dialog:d?{type:d.type(),message:mask(d.message()).slice(0,400)}:null,frames:obs.texts,elements:obs.elements,previous:trace.slice(-6)})}]);}
  catch{trace.push({action:'error'});return {state:'progress',message:'잠시 후 다시 시도',page:info()};}
  if(decision.action==='submit'&&lhInputPage(p)&&/^청약신청서입력(?:내용|사항|내역)?확인$/.test(obs.elements.find(e=>e.ref===Number(decision.ref))?.text.replace(/\s/g,'')||''))decision.action='click';
