@@ -31,7 +31,7 @@ const mask=s=>(s||'').replace(/\d{6}\s*-?\s*[1-8]\d{6}/g,'######-#######').repla
 const secure='.dv_transkey_div2,.keypad_area,.transkey_div,.password_input_group,[data-tk-kbdType],input[type=password]';
 const forbidden=/삭제|탈퇴|로그아웃|회원정보\s*수정|비밀번호\s*변경|인증서\s*(삭제|재발급|발급|갱신)/;
 let context,page,driverBusy=false,dialog=null,queue=Promise.resolve(),steps=0,closed=false;
-let dialogNotice='',practiceOpened=false,scrolls=0,loginDriver=null,signDriver=null,submitRef=null,submitClicked=false,submittedAt=0,secretUntil=0,mismatches=0;
+let dialogNotice='',practiceOpened=false,practiceLoginWaits=0,scrolls=0,loginDriver=null,signDriver=null,submitRef=null,submitClicked=false,submittedAt=0,secretUntil=0,mismatches=0;
 const pinAt={login:0,sign:0},stuck={login:0,sign:0};let secretAt=0;
 const trace=[];
 function current(){const pages=context.pages().filter(p=>!p.isClosed());return pages.at(-1)??page;}
@@ -92,13 +92,23 @@ async function observe(p){
     if((st.position==='fixed'||(st.position==='absolute'&&Number(st.zIndex)>=10))&&r.width>=innerWidth*0.5&&r.height>=innerHeight*0.3&&e.querySelector('a,button,input'))scope=e;
    }
    const layer=scope!==document;
-   for(const e of scope.querySelectorAll('a,button,input,select,textarea,label,[role=button],[onclick]')){
-    if(items.length>=100||!visible(e)||e.closest(secure))continue;
+   // Long rental forms have more than 100 controls. A scroll must bring
+   // lower fields into the observation even when the header is very large.
+   const controls=[...scope.querySelectorAll('a,button,input,select,textarea,label,[role=button],[onclick]')]
+    .filter(e=>visible(e)&&!e.closest(secure));
+   const inView=e=>{const r=e.getBoundingClientRect();return r.bottom>0&&r.top<innerHeight&&r.right>0&&r.left<innerWidth;};
+   if(controls.length>100){
+    const priority=new Map(controls.map(e=>[e,(inView(e)?0:1)+(e.closest('header,nav,footer')?2:0)]));
+    controls.sort((a,b)=>priority.get(a)-priority.get(b));
+   }
+   for(const e of controls){
+    if(items.length>=100)break;
     if(e.tagName==='INPUT'&&['hidden','password'].includes(e.type))continue;
     const kind=e.tagName.toLowerCase()+(e.tagName==='INPUT'?':'+e.type:'');
     let text=e.tagName==='SELECT'?labelOf(e):e.tagName==='INPUT'||e.tagName==='TEXTAREA'?labelOf(e):(e.innerText||e.getAttribute('aria-label')||e.title||e.querySelector('img')?.alt||'');
     text=mask(text).slice(0,60);
     const item={ref:++n,frame:fi,kind,text};
+    if(controls.length>100)item.inView=inView(e);
     if(e.tagName==='SELECT')item.options=[...e.options].slice(0,40).map(o=>mask(o.text).slice(0,40));
     if(e.tagName==='SELECT')item.value=mask(e.options[e.selectedIndex]?.text||'');
     if(['checkbox','radio'].includes(e.type))item.checked=e.checked;
@@ -106,7 +116,8 @@ async function observe(p){
     if(!text&&!item.options&&item.value===undefined)continue;
     e.setAttribute('data-zipchu-ref',String(n));items.push(item);
    }
-   return {items,host:location.hostname,path:location.pathname,title:document.title,text:(layer?'[열린 팝업] ':'')+mask((layer?scope:document.body)?.innerText||'').slice(0,2500)};
+   const view=layer?'':[...document.querySelectorAll('h1,h2,h3,h4,th,legend,dt')].filter(e=>visible(e)&&inView(e)&&!e.closest(secure)).map(e=>mask(e.innerText).slice(0,60)).filter(Boolean).join(' ').slice(0,550);
+   return {items,host:location.hostname,path:location.pathname,title:document.title,text:(layer?'[열린 팝업] ':view?'[현재 화면] '+view+' ':'')+mask((layer?scope:document.body)?.innerText||'').slice(0,2500)};
   },{fi,start:elements.length?elements.at(-1).ref:0,secure}).catch(()=>null);
   if(!got)continue;
   elements.push(...got.items);texts.push({frame:fi,host:got.host,path:got.path,title:got.title,text:got.text});
@@ -208,6 +219,12 @@ async function step({allowSubmit}){
   return {state:'progress',message:'GH 로그인 후 메인 화면을 열었어요.',page:info()};
  }
  if(config.mode==='practice'&&config.site.site!=='applyhome'&&!practiceOpened){
+  // DOMContentLoaded can precede the certificate iframe. Reinspect only,
+  // without sending credentials or opening practice before authentication.
+  if(!pinAt.login&&practiceLoginWaits++<5){
+   await p.waitForTimeout(1000);
+   return {state:'progress',message:'로그인 화면을 기다려요',page:info()};
+  }
   if(!pinAt.login||!config.site.practiceStart||!allowed(config.site.practiceStart))
    return {state:'needs_user',message:'연습용 로그인 상태를 확인할 수 없어요.',page:info()};
   practiceOpened=true;
@@ -267,7 +284,7 @@ async function decide(p,info,allowSubmit){
   }
   if(config.mode!=='live'&&d.type()==='confirm'&&decision.accept===true&&!/로그인하시겠/.test(d.message()))return {state:'needs_user',message:'검증 중에는 확인 창을 승인하지 않아요.',page:info()};
   dialog=null;if(decision.accept===true)await d.accept();else await d.dismiss();
-  await p.waitForTimeout(1200);return {state:'progress',message:why,page:info()};
+  await new Promise(resolve=>setTimeout(resolve,1200));return {state:'progress',message:why,page:info()};
  }
  if(action==='goto'){
   if(config.mode==='practice'&&config.site.site!=='applyhome'&&decision.url!==config.site.practiceStart)
@@ -311,7 +328,9 @@ async function decide(p,info,allowSubmit){
    await el.fill(text,{timeout:5000});
   }else return {state:'progress',message:'알 수 없는 동작',page:info()};
  }catch{return {state:'progress',message:'동작 실패',page:info()};}
- await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});await p.waitForTimeout(900);
+ await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});
+ // The address popup may close synchronously after copying its result.
+ await new Promise(resolve=>setTimeout(resolve,900));
  return {state:'progress',message:why,page:info()};
 }
 async function view(){

@@ -69,6 +69,7 @@ export function applicantAnswers(h:Household):Record<string,string|number>{
   '자산(부동산·자동차) 공공주택 기준 이하':yn(h.assetsWithinPublicLimit),
   '소득세 5년 이상 납부':yn(h.incomeTax5Years),
   '청약통장':h.accountType??undefined,
+  '청약통장 가입은행':h.accountType==='없음'?undefined:h.accountBank??undefined,
   '청약통장 가입월':h.accountOpened??undefined,
   '납입 인정 회차':h.paymentCount??undefined,
   '예치금(원)':h.depositWon??undefined,

@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:0f09d4a6c6438fff1236538c32a30782dab743e4ac716b939801698d555cbd4b",
+  "release": "2d4442518455",
+  "publishedAt": "2026-12-16T11:57:09.366Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/2d4442518455",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "임대 신청서 화면의 입력란 우선 탐색, 로그인 프레임 대기 및 주소 팝업 복귀"
+ },
+ {
   "digest": "sha256:278d4046b46fcafda4cbc806613cfcca3e2d8cc73c6a12eefc62c0430cd479df",
   "release": "03caa8919a68",
   "publishedAt": "2026-12-16T11:18:06.228Z",
