@@ -188,7 +188,7 @@ async function credentials(input){
 // click its label as a person would (seen live on 청약홈 and GH, 2026-11-23).
 async function checkIt(el){
  try{await el.check({timeout:3000});return;}catch{}
- const ok=await el.evaluate(e=>{const l=(e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]'))||e.closest('label');(l||e).click();return e.checked;}).catch(()=>false);
+ const ok=await el.evaluate(e=>{if(e.checked)return true;const l=(e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]'))||e.closest('label');(l||e).click();return e.checked;}).catch(()=>false);
  if(!ok)await el.click({timeout:3000,force:true});
 }
 async function press(el,action){
@@ -211,7 +211,7 @@ const practiceWords=/국민임대|행복주택|매입임대|연습|공급|일반
 let practiceSnapshot=null;
 function guidedChoice(p,obs,request){
  const items=obs.elements.filter(t=>obs.frames[t.frame]===p.mainFrame());
- const labels=t=>[...new Set((t.text+' '+(t.row||'')).match(practiceWords)||[])].slice(0,5).join('');
+ const labels=t=>(t.text.replace(/\s/g,'')===String(config.applicant?.['청약통장 가입은행']).replace(/\s/g,'')?'일치':'')+[...new Set((t.text+' '+(t.row||'')).match(practiceWords)||[])].slice(0,5).join('');
  if(request?.action==='scroll')return {action:'scroll',dy:request.dy<0?-750:750};
  const t=items.find(t=>t.ref===request?.ref);
  const fingerprint=createHash('sha256').update(JSON.stringify([p.url(),items])).digest('hex');
@@ -222,6 +222,7 @@ function guidedChoice(p,obs,request){
  }
  practiceSnapshot=null;
  const text=t.text.replace(/\s/g,'');
+ if(request.action==='click'&&/^청약신청서입력(?:내용|사항|내역)?확인$/.test(text)&&new URL(p.url()).pathname==='/lhapply/apply/rtho/rthoLs04.do')return {action:'click',ref:t.ref};
  if(request.action==='check'&&/input:(radio|checkbox)|^label$/.test(t.kind)&&t.checked===false)return {action:'check',ref:t.ref};
  if(request.action==='click'&&/^(선택하기|선택|확인|닫기|다음|다음단계|신청서작성|청약신청서작성|거주시작일입력|주소찾기|주소검색|검색|세대원정보입력|세대구성원정보입력|주소선택|선택완료|적용|입력완료|예|아니오|아니요)$/.test(text))return {action:'click',ref:t.ref};
  if(request.action==='select'&&t.kind==='select'){
@@ -365,7 +366,7 @@ async function decide(p,info,allowSubmit,practice){
  const finalButton=['click','check'].includes(action)&&/최종\s*(신청|제출|확인)|전자\s*서명|신청서\s*제출|청약신청완료|접수완료|^제출$/.test(target.text);
  if(config.site.site==='sh'&&config.mode==='dry'&&action==='click'&&target.text.replace(/\s/g,'')==='청약신청'&&!shSelectionRoot&&obs.frames[target.frame]===p.mainFrame()){
   const u=new URL(p.url());
-  if(u.origin==='https://www.i-sh.co.kr'&&/^\/app\/lay2\/program\/S48T(?:1589C616|615C616|1588C614|613C614)\/m_(?:32|27)\/appNoti\/appNotiUser_hsCheck\.do$/.test(u.pathname)&&await el.evaluate(e=>!!e.closest('tbody tr'))){
+  if(u.origin==='https://www.i-sh.co.kr'&&/^\/app\/lay2\/program\/S48T(?:1589C616|615C616|1588C614|613C614)\/m_(?:32|27)\/appNoti\/appNotiUser_hsCheck\.do$/.test(u.pathname)&&await el.evaluate(e=>!e.closest('header,nav,footer,#gnavi')&&e.matches('a,button,input[type=button]'))){
    shSelectionRoot=u.pathname.slice(0,u.pathname.lastIndexOf('/')+1);
    const r=await press(el,'click');
    if(r!=='dialog')await new Promise(resolve=>setTimeout(resolve,1200));
@@ -373,7 +374,7 @@ async function decide(p,info,allowSubmit,practice){
   }
  }
  if(config.site.site!=='applyhome'&&config.mode!=='live'&&action!=='submit'&&/^(청약신청|신청하기|신청완료|청약하기|접수하기|서명하기)$/.test(target.text.replace(/\s/g,'')))
-  return {state:'needs_user',message:'실제 신청으로 이어질 수 있는 버튼 앞에서 멈췄어요.',page:info()};
+  return {state:'needs_user',message:'실제 신청으로 이어질 수 있는 버튼 앞에서 멈췄어요. '+target.text.replace(/\s/g,''),page:info()};
  if(action==='submit'||finalButton){
   const text=await pageText(p);
   if(!matches(text)){

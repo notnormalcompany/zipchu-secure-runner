@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:fde2f1d2c9d23d5cee474621359ac373e49936762423925260d70235839377d1",
+  "release": "039beb15a9dc",
+  "publishedAt": "2026-12-16T12:58:02.953Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/039beb15a9dc",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 공식 연습 작성내용 확인 및 SH 주택 목록 요청 분리"
+ },
+ {
   "digest": "sha256:fba3f474c08ae47d1e92575f2b4acf87670e1a1704c419685752c86fbbc0efe7",
   "release": "500b53454b4d",
   "publishedAt": "2026-12-16T12:43:17.728Z",
