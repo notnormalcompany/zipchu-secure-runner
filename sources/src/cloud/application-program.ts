@@ -57,13 +57,28 @@ function reviewKind(d,p){
   if(unit&&msg.split(',').some(part=>part===unit||part===unit+'㎡')&&msg.includes(config.plan.supply.replace(/\s/g,'')+'에청약'))return 'sh';
  }
 }
-function lhReadOnly(r){
+let practiceDraftUsed=false;
+function explicitTestRequest(r,u){
+ const data=r.postData()||'',type=r.headers()['content-type']||'';
+ const values=u.searchParams.getAll('viewType');
+ if(type.includes('application/x-www-form-urlencoded'))values.push(...new URLSearchParams(data).getAll('viewType'));
+ else if(type.includes('application/json')){
+  try{const payload=JSON.parse(data);if(payload.viewType!==undefined)values.push(payload.viewType);}catch{return false;}
+ }else return false;
+ return values.length>0&&values.every(v=>v==='TEST');
+}
+function lhReviewRequest(r){
  const u=new URL(r.url());
  if(r.method()==='GET'&&['image','font','stylesheet','script'].includes(r.resourceType())&&!u.pathname.endsWith('.do'))return true;
  // The TEST form validates the date before opening the review page.
  // No arbitrary form action or certificate request can pass this guard.
  if(u.origin==='https://apply.lh.or.kr'&&['POST','GET'].includes(r.method())){
   if(lhInputPage(page)&&u.pathname.endsWith('/chkDate.do')&&['xhr','fetch'].includes(r.resourceType())&&r.frame()===page.mainFrame())return true;
+  // Only an explicitly marked TEST draft, once after input confirmation.
+  if(!practiceDraftUsed&&lhInputPage(page)&&r.method()==='POST'&&r.frame()===page.mainFrame()&&
+     u.pathname==='/lhapply/apply/rtho/updateTmpLsSbscRqsInfCsr.do'&&explicitTestRequest(r,u)){
+   practiceDraftUsed=true;return true;
+  }
   if(u.pathname==='/lhapply/apply/rtho/rthoLs05.do'&&r.isNavigationRequest())return true;
  }
  if(!blockedSelection&&['document','xhr','fetch'].includes(r.resourceType()))blockedSelection=u.pathname.split('/').pop().replace(/[^A-Za-z0-9_.]/g,'').slice(0,60)||'unknown';
@@ -445,6 +460,9 @@ async function decide(p,info,allowSubmit,practice){
  }
  if(config.site.site==='lh'&&config.plan.residence==='기타지역'&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do')
   obs.elements=obs.elements.filter(t=>!/^거주시작일입력$/.test(t.text.replace(/\s/g,'')));
+ if(config.site.site==='lh'&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do'){
+  obs.elements=obs.elements.filter(t=>!/(?:SMS|문자(?:메시지)?)(?:.*)(?:수신|동의)|(?:선택|마케팅|광고).*동의|동의.*\(선택\)/i.test(t.text.replace(/\s/g,'')));
+ }
  const formAction=!d&&!practice&&lhApplicantAction(p,obs);
  let decision;
  if(practice?.action==='housing'&&shHousingPage(p)&&!shSelectionRoot&&!dialog){
@@ -529,6 +547,12 @@ async function decide(p,info,allowSubmit,practice){
   submitRef={frame:obs.frames[target.frame],ref:target.ref};
   return {state:'ready',message:'제출 준비 완료',page:info(),summary:text.slice(0,4000)};
  }
+ if(config.site.site==='lh'&&['click','check'].includes(action)&&await el.evaluate(e=>{
+  const c=e.control||e;
+  if(c.type!=='checkbox'&&c.type!=='radio')return false;
+  const label=[c.title,c.name,c.id,...Array.from(c.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
+  return /sms|문자.*(수신|동의)|마케팅|광고수신|동의\(선택\)/i.test(label);
+ }).catch(()=>true))return {state:'needs_user',message:'선택 동의는 자동으로 체크하지 않아요.',page:info()};
  if(forbidden.test(target.text))return {state:'progress',message:'금지된 버튼',page:info()};
  try{
   if(action==='click'||action==='check'){
@@ -571,7 +595,7 @@ try{
  if(restored){const saved=await loadSessionCookies(root+'/profile').catch(()=>[]);if(saved.length)await context.addCookies(saved).catch(()=>{});}
  await context.route('**/*',route=>{
   const r=route.request();
-  if(lhReview&&!lhReadOnly(r))return route.abort('blockedbyclient');
+  if(lhReview&&!lhReviewRequest(r))return route.abort('blockedbyclient');
   if(shSelectionRoot&&!shReadOnly(r))return route.abort('blockedbyclient');
   if(!allowed(r.url()))return route.abort('blockedbyclient');
   if(!['GET','HEAD','OPTIONS'].includes(r.method())&&!writable.some(w=>w.test(r.url()))&&!new URL(r.url()).hostname.endsWith('yeskey.or.kr'))return route.abort('blockedbyclient');
