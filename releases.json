@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:81d82d33a17edba1616be1154a4bd83214dd9300bba376cd2c5659338f230a81",
+  "release": "57d637efba81",
+  "publishedAt": "2026-12-16T13:10:30.847Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/57d637efba81",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "SH 단지 선택 화면의 청약하기 문구와 주택 조회 전용 경로 적용"
+ },
+ {
   "digest": "sha256:fde2f1d2c9d23d5cee474621359ac373e49936762423925260d70235839377d1",
   "release": "039beb15a9dc",
   "publishedAt": "2026-12-16T12:58:02.953Z",

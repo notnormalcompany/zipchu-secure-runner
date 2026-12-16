@@ -26,7 +26,14 @@ let context,page,driverBusy=false,dialog=null,queue=Promise.resolve(),steps=0,cl
 let dialogNotice='',practiceOpened=false,practiceLoginWaits=0,scrolls=0,loginDriver=null,signDriver=null,submitRef=null,submitClicked=false,submittedAt=0,secretUntil=0,mismatches=0;
 const pinAt={login:0,sign:0},stuck={login:0,sign:0};let secretAt=0;
 const trace=[];
-// SH uses 청약신청 on the housing selection table as well as at the end.
+// SH uses 청약하기 or 청약신청 on housing rows and on later screens.
+const shChoicePath=/^\/app\/lay2\/program\/S48T(?:(?:1589C616|615C616)\/m_32|(?:1588C614|613C614)\/m_27)\/appNoti\/appNotiUser_hsCheck\.do$/;
+function shHousingPage(p){
+ const u=new URL(p.url());
+ return config.site.site==='sh'&&config.mode==='dry'&&u.origin==='https://www.i-sh.co.kr'&&shChoicePath.test(u.pathname);
+}
+const housingLink=text=>/^(청약하기|청약신청)$/.test(text.replace(/\s/g,''));
+
 // In a dry run, lock requests before inspecting that control. No general
 // application POST, signature or write is permitted beyond this point.
 let shSelectionRoot='',blockedSelection='';
@@ -316,7 +323,16 @@ async function decide(p,info,allowSubmit,practice){
  const d=dialog;
  const obs=d?{frames:[],elements:[],texts:[]}:await observe(p);
  let decision;
- if(practice&&guidedPractice(p)){
+ if(practice?.action==='housing'&&shHousingPage(p)&&!shSelectionRoot&&!dialog){
+  const links=obs.elements.filter(t=>housingLink(t.text)&&obs.frames[t.frame]===p.mainFrame());
+  const refs=[];
+  for(const t of links){
+   const e=p.locator('[data-zipchu-ref="'+t.ref+'"]').first();
+   if(await e.evaluate(el=>!el.closest('header,nav,footer,#gnavi')&&el.matches('a,button,input[type=button]')))refs.push(t.ref);
+  }
+  if(!refs.includes(practice.ref))return {state:'progress',message:'단지 선택 항목',summary:refs.join(','),page:info()};
+  decision={action:'click',ref:practice.ref};
+ }else if(practice&&guidedPractice(p)){
   decision=guidedChoice(p,obs,practice);
   if(decision.summary!==undefined){steps--;return {state:'progress',page:info(),message:'연습 항목',summary:decision.summary};}
  }else if(!config.agent)return {state:'needs_user',message:'청약연습 경로 확인 필요',page:info()};
@@ -364,12 +380,13 @@ async function decide(p,info,allowSubmit,practice){
  const el=obs.frames[target.frame].locator('[data-zipchu-ref="'+target.ref+'"]').first();
  // Route a final button through the same gate even if the model called it a click.
  const finalButton=['click','check'].includes(action)&&/최종\s*(신청|제출|확인)|전자\s*서명|신청서\s*제출|청약신청완료|접수완료|^제출$/.test(target.text);
- if(config.site.site==='sh'&&config.mode==='dry'&&action==='click'&&target.text.replace(/\s/g,'')==='청약신청'&&!shSelectionRoot&&obs.frames[target.frame]===p.mainFrame()){
+ if(action==='click'&&housingLink(target.text)&&!shSelectionRoot&&obs.frames[target.frame]===p.mainFrame()&&shHousingPage(p)){
   const u=new URL(p.url());
-  if(u.origin==='https://www.i-sh.co.kr'&&/^\/app\/lay2\/program\/S48T(?:1589C616|615C616|1588C614|613C614)\/m_(?:32|27)\/appNoti\/appNotiUser_hsCheck\.do$/.test(u.pathname)&&await el.evaluate(e=>!e.closest('header,nav,footer,#gnavi')&&e.matches('a,button,input[type=button]'))){
+  if(await el.evaluate(e=>!e.closest('header,nav,footer,#gnavi')&&e.matches('a,button,input[type=button]'))){
    shSelectionRoot=u.pathname.slice(0,u.pathname.lastIndexOf('/')+1);
    const r=await press(el,'click');
    if(r!=='dialog')await new Promise(resolve=>setTimeout(resolve,1200));
+   if(blockedSelection)return {state:'needs_user',message:'SH 단지 선택 후 미확인 요청 차단 · '+blockedSelection,page:info()};
    return {state:'progress',message:'SH 단지 선택 후 이동 경로 확인',page:info()};
   }
  }
