@@ -22,8 +22,8 @@ const writable=config.site.writable.map(s=>new RegExp(s));
 const mask=s=>(s||'').replace(/\d{6}\s*-?\s*[1-8]\d{6}/g,'######-#######').replace(/01[016789][\s-]?\d{3,4}[\s-]?\d{4}/g,'010-****-****').replace(/\s+/g,' ').trim();
 const secure='.dv_transkey_div2,.keypad_area,.transkey_div,.password_input_group,[data-tk-kbdType],input[type=password]';
 const forbidden=/삭제|탈퇴|로그아웃|회원정보\s*수정|비밀번호\s*변경|인증서\s*(삭제|재발급|발급|갱신)/;
-let context,page,dialog=null,queue=Promise.resolve(),steps=0,closed=false;
-let scrolls=0,loginDriver=null,signDriver=null,submitRef=null,submitClicked=false,submittedAt=0,secretUntil=0,mismatches=0;
+let context,page,driverBusy=false,dialog=null,queue=Promise.resolve(),steps=0,closed=false;
+let dialogNotice='',practiceOpened=false,scrolls=0,loginDriver=null,signDriver=null,submitRef=null,submitClicked=false,submittedAt=0,secretUntil=0,mismatches=0;
 const pinAt={login:0,sign:0},stuck={login:0,sign:0};let secretAt=0;
 const trace=[];
 function current(){const pages=context.pages().filter(p=>!p.isClosed());return pages.at(-1)??page;}
@@ -31,7 +31,16 @@ function current(){const pages=context.pages().filter(p=>!p.isClosed());return p
 // Await those existing requests before the driver reads the keypad.
 const loadingImages=new WeakMap();
 function watch(p){if(loadingImages.has(p))return;const pending=new Set();loadingImages.set(p,pending);
- p.on('request',r=>{if(r.resourceType()==='image')pending.add(r);});p.on('requestfinished',r=>pending.delete(r));p.on('requestfailed',r=>pending.delete(r));p.on('dialog',d=>{dialog=d;});}
+ p.on('request',r=>{if(r.resourceType()==='image')pending.add(r);});p.on('requestfinished',r=>pending.delete(r));p.on('requestfailed',r=>pending.delete(r));p.on('dialog',d=>{
+  // A JS alert freezes DOM reads (including keypad inspection). Dismiss only
+  // informational login alerts, never confirmations or signature prompts.
+  if(config.site.site!=='applyhome'&&driverBusy&&!submitClicked&&d.type()==='alert'){
+   dialogNotice=/비밀번호.*(일치하지|틀|오류|실패)/.test(d.message())?'비밀번호 오류':
+    /로그인.*(성공|완료)/.test(d.message())?'로그인 완료':'로그인 안내 확인 필요';
+   void d.dismiss().catch(()=>{});return;
+  }
+  dialog=d;
+ });}
 async function waitForImages(p=current()){
  const deadline=Date.now()+5000;
  while(loadingImages.get(p)?.size&&Date.now()<deadline)await new Promise(r=>setTimeout(r,50));
@@ -46,7 +55,7 @@ async function needsCredentials(p){
   if(u.hostname==='www.applyhome.co.kr'&&u.pathname==='/co/coz/selectComplexLoginView.do'&&await p.locator('#jumin_1_3:visible').count())return true;
   if(u.hostname==='apply.lh.or.kr'&&u.pathname==='/lhapply/apply/lo/login/inLoginPage.do'&&await p.locator('#cert1_type0_num0:visible, a.cert1:visible').count())return true;
   if(u.hostname==='www.i-sh.co.kr'&&u.pathname==='/app/lay2/program/S48T1451C1452/m_56/appNoti/appNotiUser_login.do'&&await p.locator('#ssnFrontFin:visible, a.tabs-a2:visible').count())return true;
-  if(u.hostname==='apply.gh.or.kr'&&u.pathname==='/login/login.do'&&await p.locator('#rrn201:visible').count())return true;
+  if(u.hostname==='apply.gh.or.kr'&&u.pathname==='/login/fincCertLogin.do'&&await p.locator('#rrn201:visible').count())return true;
  }catch{}
  for(const f of await shownYeskeyFrames(p)){
   if(await f.locator('.password_input_group:visible, .keypad_area:visible, #CLOUD_ID_2:visible, .card_basic:visible').count())return true;
@@ -125,8 +134,14 @@ function driver(){
 // rest of the sign-in (resident number → 금융인증서 → PIN) with that one use.
 async function credentials(input){
  secretUntil=Date.now()+180000;
- try{secretAt=Date.now();const phase=submitClicked?'sign':'login';const r=await driver()(input);if(r.pinAttempted)pinAt[phase]=Date.now();return r;}
- finally{input.pin='';input.residentNumber='';input.phone='';input.name='';}
+ try{
+  driverBusy=true;secretAt=Date.now();const phase=submitClicked?'sign':'login';
+  const r=await driver()(input);
+  if(r.pinAttempted)pinAt[phase]=Date.now();
+  if(dialogNotice==='비밀번호 오류')return {status:'blocked',reason:'pin_rejected',pinAttempted:!!r.pinAttempted};
+  return r;
+ }
+ finally{driverBusy=false;input.pin='';input.residentNumber='';input.phone='';input.name='';}
 }
 // A click that opens a site dialog (confirm/alert) blocks until the dialog is
 // answered; return as soon as either the click finishes or a dialog appears.
@@ -149,6 +164,8 @@ async function step({allowSubmit}){
  const p=current();page=p;
  const info=()=>{try{const u=new URL(p.url());return {host:u.hostname,path:u.pathname.slice(0,300),title:''};}catch{return null;}};
  // A pending site dialog blocks every page read: answer it before anything else.
+ if(dialogNotice&&dialogNotice!=='로그인 완료')return {state:'needs_user',message:dialogNotice,page:info()};
+ if(dialog&&!config.agent)return {state:'needs_user',message:'사이트 확인 창',page:info()};
  if(dialog)return decide(p,info,allowSubmit);
  // Submission outcome first: a receipt ends the run.
  if(submitClicked){
@@ -165,6 +182,7 @@ async function step({allowSubmit}){
   if(Date.now()-pinAt[phase]<30000){await p.waitForTimeout(1500);return {state:'progress',message:'금융인증서 확인을 기다려요',page:info()};}
   // Ask the server for the secret only when the screen is ready for it.
   const r=await driver().inspect().catch(()=>({status:'waiting',reason:'unsupported_screen'}));
+  if(r.need&&config.mode!=='live'&&pinAt.login)return {state:'needs_user',message:'검증 중에는 추가 인증이나 서명을 하지 않아요.',page:info()};
   if(r.need){stuck[phase]=0;return {state:'credentials',message:submitClicked?'전자서명':'로그인',page:info()};}
   if(r.status==='progress'){stuck[phase]=0;return {state:'progress',message:'금융인증서 화면을 준비해요',page:info()};}
   if(r.status==='blocked')return {state:'needs_user',message:r.reason==='pin_rejected'?'금융인증서 비밀번호가 맞지 않아요.':'금융인증서 결과를 확인하지 못했어요.',page:info()};
@@ -173,7 +191,14 @@ async function step({allowSubmit}){
   if(++stuck[phase]>=20)return {state:'needs_user',message:'금융인증서 화면에서 더 진행하지 못했어요.',page:info()};
   await p.waitForTimeout(1500);return {state:'progress',message:'금융인증서 화면을 기다려요',page:info()};
  }
- if(submitRef&&allowSubmit&&!submitClicked){
+ if(config.mode==='practice'&&config.site.site!=='applyhome'&&!practiceOpened){
+  if(!pinAt.login||!config.site.practiceStart||!allowed(config.site.practiceStart))
+   return {state:'needs_user',message:'연습용 로그인 상태를 확인할 수 없어요.',page:info()};
+  practiceOpened=true;
+  await p.goto(config.site.practiceStart,{waitUntil:'domcontentloaded',timeout:30000});
+  return {state:'progress',message:'청약연습 화면을 열었어요',page:info()};
+ }
+ if(config.mode==='live'&&submitRef&&allowSubmit&&!submitClicked){
   const target=submitRef;submitRef=null;
   const el=target.frame.locator('[data-zipchu-ref="'+target.ref+'"]').first();
   const text=await pageText(p);
@@ -187,6 +212,13 @@ async function step({allowSubmit}){
   }
   await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});await p.waitForTimeout(1500);
   return {state:'progress',message:'제출 버튼을 눌렀어요',page:info()};
+ }
+ // A verification session without an agent can only observe predefined
+ // screen markers. Do not expose form values or names in the status.
+ if(!config.agent&&config.mode==='dry'){
+  const text=(await pageText(p)).replace(/\s/g,'');
+  const markers=['로그아웃','인증서로그인','청약연습','연습하기','공고선택','공고명','주택형','단지선택','공급구분','신청자격','신청서작성','신청내역','신청완료','유의사항','개인정보','접수기간','금융인증서','접수마감','신청가능','접수중','조회된자료가없습니다','로그인이필요','이용시간','오류'];
+  return {state:'needs_user',message:'화면 확인 '+markers.filter(x=>text.includes(x)).join(' '),page:info()};
  }
  return decide(p,info,allowSubmit);
 }
@@ -204,22 +236,26 @@ async function decide(p,info,allowSubmit){
  if(action==='fail')return {state:'failed',message:String(decision.reason||why).slice(0,300),page:info()};
  if(action==='done'){
   const text=await pageText(p);const receipt=receiptOf(text);
-  if(receipt&&(submitClicked||config.mode!=='live'))return {state:'submitted',message:'접수 확인',page:info(),receipt,summary:text.slice(0,4000)};
+  if(receipt&&submitClicked&&config.mode==='live')return {state:'submitted',message:'접수 확인',page:info(),receipt,summary:text.slice(0,4000)};
   return {state:'progress',message:'접수 화면을 확인하지 못했어요',page:info()};
  }
  if(action==='dialog'){
   if(!d)return {state:'progress',message:'no dialog',page:info()};
+
   const confirmSubmit=/신청\s*하시겠|제출\s*하시겠|접수\s*하시겠|청약\s*하시겠/.test(d.message());
   if(confirmSubmit&&decision.accept===true&&!submitClicked){
    // The site's own "apply?" confirmation is the submit itself.
-   if(config.mode==='dry')return {state:'ready',message:'제출 확인 창 직전에서 멈췄어요.',page:info(),summary:mask(d.message()).slice(0,400)};
+   if(config.mode!=='live')return {state:'ready',message:'제출 확인 창 직전에서 멈췄어요.',page:info(),summary:mask(d.message()).slice(0,400)};
    if(!allowSubmit){return {state:'ready',message:'제출 확인 창',page:info(),summary:mask(d.message()).slice(0,400)};}
    submitClicked=true;submittedAt=Date.now();
   }
+  if(config.mode!=='live'&&d.type()==='confirm'&&decision.accept===true&&!/로그인하시겠/.test(d.message()))return {state:'needs_user',message:'검증 중에는 확인 창을 승인하지 않아요.',page:info()};
   dialog=null;if(decision.accept===true)await d.accept();else await d.dismiss();
   await p.waitForTimeout(1200);return {state:'progress',message:why,page:info()};
  }
  if(action==='goto'){
+  if(config.mode==='practice'&&config.site.site!=='applyhome'&&decision.url!==config.site.practiceStart)
+   return {state:'needs_user',message:'청약연습 밖으로 이동하지 않았어요.',page:info()};
   const url=String(decision.url||'');
   if(!allowed(url))return {state:'progress',message:'허용되지 않은 주소',page:info()};
   // A page can open a confirm dialog while loading; do not wait for its load.
@@ -232,13 +268,17 @@ async function decide(p,info,allowSubmit){
  const target=obs.elements.find(e=>e.ref===Number(decision.ref));
  if(!target)return {state:'progress',message:'대상을 찾지 못함',page:info()};
  const el=obs.frames[target.frame].locator('[data-zipchu-ref="'+target.ref+'"]').first();
- if(action==='submit'){
+ // Route a final button through the same gate even if the model called it a click.
+ const finalButton=['click','check'].includes(action)&&/최종\s*(신청|제출|확인)|전자\s*서명|신청서\s*제출|청약신청완료|접수완료|^제출$/.test(target.text);
+ if(config.site.site!=='applyhome'&&config.mode!=='live'&&action!=='submit'&&/^(청약신청|신청하기|신청완료|청약하기|접수하기|서명하기)$/.test(target.text.replace(/\s/g,'')))
+  return {state:'needs_user',message:'실제 신청으로 이어질 수 있는 버튼 앞에서 멈췄어요.',page:info()};
+ if(action==='submit'||finalButton){
   const text=await pageText(p);
   if(!matches(text)){
    if(++mismatches>=3)return {state:'needs_user',message:'최종 화면의 공고명·주택형이 승인한 내용과 달라 제출하지 않았어요.',page:info()};
    return {state:'progress',message:'최종 화면에서 공고명·주택형을 확인하지 못했어요.',page:info()};
   }
-  if(config.mode==='dry')return {state:'ready',message:'제출 직전에서 멈췄어요.',page:info(),summary:text.slice(0,4000)};
+  if(config.mode!=='live')return {state:'ready',message:'제출 직전에서 멈췄어요.',page:info(),summary:text.slice(0,4000)};
   submitRef={frame:obs.frames[target.frame],ref:target.ref};
   return {state:'ready',message:'제출 준비 완료',page:info(),summary:text.slice(0,4000)};
  }
@@ -274,7 +314,7 @@ try{
   catch{await mkdir(root+'/profile',{mode:0o700,recursive:true});}
   finally{dataKey.fill(0);await rm(root+'/restore.enc',{force:true});}
  }else await mkdir(root+'/profile',{mode:0o700,recursive:true});
- context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-blink-features=AutomationControlled','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:{width:390,height:760},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
+ context=await pw.launchPersistentContext(root+'/profile',{executablePath:await chromium.executablePath(),headless:true,args:['--no-sandbox','--disable-blink-features=AutomationControlled','--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader',...(process.env.ZIPCHU_PROXY?['--proxy-server='+process.env.ZIPCHU_PROXY,'--force-webrtc-ip-handling-policy=disable_non_proxied_udp']:[])],viewport:config.site.site==='applyhome'?{width:390,height:760}:{width:1366,height:900},locale:'ko-KR',timezoneId:'Asia/Seoul',acceptDownloads:false,serviceWorkers:'block'});
  if(restored){const saved=await loadSessionCookies(root+'/profile').catch(()=>[]);if(saved.length)await context.addCookies(saved).catch(()=>{});}
  await context.route('**/*',route=>{
   const r=route.request();
@@ -293,10 +333,10 @@ try{
   let raw='';for await(const c of req){raw+=c;if(raw.length>8192){res.writeHead(413);res.end('{}');return;}}
   let input={};try{input=raw?JSON.parse(raw):{};}catch{res.writeHead(400);res.end('{}');return;}
   const work=queue.then(async()=>{
-   if(req.url==='/step')return step({allowSubmit:input.allowSubmit===true});
-   if(req.url==='/secret'){try{return await credentials(input);}finally{input.pin='';input.residentNumber='';}}
+   if(req.url==='/step')return step({allowSubmit:config.mode==='live'&&input.allowSubmit===true});
+   if(req.url==='/secret'){try{if(config.mode!=='live'&&(submitClicked||pinAt.login))return {status:'blocked',reason:'outcome_unknown'};return await credentials(input);}finally{input.pin='';input.residentNumber='';}}
    if(req.url==='/view')return view();
-   if(req.url==='/practice'&&config.site.practiceStart){await current().goto(config.site.practiceStart,{waitUntil:'domcontentloaded',timeout:30000});return {ok:true};}
+   if(req.url==='/practice'&&config.mode!=='live'&&config.site.practiceStart&&allowed(config.site.practiceStart)){await current().goto(config.site.practiceStart,{waitUntil:'domcontentloaded',timeout:30000});return {ok:true};}
    if(req.url==='/close'){closed=true;await context.close().catch(()=>{});return {closed:true};}
    return {error:'not_found'};
   });

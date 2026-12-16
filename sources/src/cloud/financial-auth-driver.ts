@@ -112,7 +112,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
   // SH 인터넷청약 and GH 주택청약센터 (observed 2026-11-22): plain password
   // fields for the back digits, typed only by this driver.
   {origin:'https://www.i-sh.co.kr',path:'/app/lay2/program/S48T1451C1452/m_56/appNoti/appNotiUser_login.do',tab:'a.tabs-a2',front:'#ssnFrontFin',back:'#ssnBackFin',submit:'nearest:a.loginbtn'},
-  {origin:'https://apply.gh.or.kr',path:'/login/login.do',front:'#rrn201',back:'#rrn202',submit:'#btnFincCertLogin'},
+  {origin:'https://apply.gh.or.kr',path:'/login/fincCertLogin.do',front:'#rrn201',back:'#rrn202',submit:'#btnFincCertLogin'},
   // 정부24 비회원 로그인 (금융인증서), observed 2026-12-10: name and the whole
   // number as plain fields. The member login needs a one-time certificate
   // registration on 정부24 itself; this one does not.

@@ -1,3 +1,4 @@
+import {nextProviderStart,providerSlotSchema,providerSlots} from './provider-hours';
 import {z} from 'zod';
 import {incomePercent,type Household} from './household';
 
@@ -22,6 +23,7 @@ export const applicationPlanSchema=z.object({
  rank:z.enum(['1순위','2순위','해당없음']).default('해당없음'),
  residence:z.enum(['해당지역','기타지역','해당없음']).default('해당없음'),
  opensOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),closesOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+ onlineSlots:z.array(providerSlotSchema).max(100).optional(),
  sourceUrl:z.string().url(),
  notes:z.string().max(500).default(''),
  // When the household answers the person reviewed for this plan were saved.
@@ -100,7 +102,9 @@ export const addressWritable=/^https:\/\/(business|www)\.juso\.go\.kr\//;
 // the notice and, when chosen, the unit type. Compared without spaces.
 export function submitTokens(plan:ApplicationPlan){
  const name=plan.noticeName.replace(/\([^)]*\)|\[[^\]]*\]/g,' ').split(/\s+/).filter(w=>w.length>=2).slice(0,2);
- return [...name,...(plan.unitType?[plan.unitType.replace(/^0+/,'')]:[])].map(t=>t.replace(/\s/g,''));
+ // 임대 주택형은 집츄가 붙인 단지·모집 대상 이름까지 담겨 있어(휘경 16형(청년)) 형 번호만 본다.
+ const unit=!plan.unitType?null:plan.site==='applyhome'?plan.unitType.replace(/^0+/,''):plan.unitType.match(/(\d+(?:\.\d+)?[A-Za-z]?)\s*(?:형|㎡|m2)/)?.[1]??null;
+ return [...name,...(unit?[unit]:[])].map(t=>t.replace(/\s/g,''));
 }
 export function pageMatchesPlan(text:string,plan:ApplicationPlan){
  const flat=text.replace(/\s/g,'');
@@ -128,15 +132,16 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '9. 접수완료 화면의 접수번호가 보이면 done으로 끝낸다.',
   ].join('\n')},
  lh:{site:'lh',name:'LH청약플러스',start:'https://apply.lh.or.kr/lhapply/apply/lo/login/inLoginPage.do',
+  practiceStart:'https://apply.lh.or.kr/lhapply/apply/rtho/rtho01.do?mi=1302&viewType=TEST',
   // wait.lh.or.kr is LH's access queue in front of login and application.
-  hosts:['apply.lh.or.kr','wait.lh.or.kr'],writable:[/^https:\/\/(apply|wait)\.lh\.or\.kr\//],hours:'공고별 접수기간(보통 10:00~17:00)',
+  hosts:['apply.lh.or.kr','wait.lh.or.kr'],writable:[/^https:\/\/(apply|wait)\.lh\.or\.kr\//],hours:'공고별 인터넷 접수기간',
   guide:[
    '1. 로그인: 첫 화면이 로그인 화면이다. 금융인증서 탭과 주민번호·비밀번호는 다른 프로그램이 처리하니 wait 한다. 회원가입이 필요하다는 안내가 나오면 need_user.',
-   '2. 로그인 후 신청 화면으로 바로 간다: 분양주택은 goto https://apply.lh.or.kr/lhapply/apply/silh/silh01.do?mi=1060 , 임대주택은 goto https://apply.lh.or.kr/lhapply/apply/rtho/rtho01.do?mi=1204 . 공고문 조회 화면(selectWrtancList/selectWrtancInfo)은 신청 화면이 아니다.',
+   '2. 실청약만 로그인 후 신청 화면으로 바로 간다: 분양주택은 goto https://apply.lh.or.kr/lhapply/apply/silh/silh01.do?mi=1060 , 임대주택은 goto https://apply.lh.or.kr/lhapply/apply/rtho/rtho01.do?mi=1204 . 공고문 조회 화면(selectWrtancList/selectWrtancInfo)은 신청 화면이 아니다.',
    '3. 신청 가능한 공고 목록에서 계획의 noticeName과 같은 공고를 고른다. 목록에 없으면(접수기간이 아니거나 신청 대상이 아님) need_user.',
-   '4. 신청 유형(공급유형·순위)을 계획의 supply/rank대로 고르고, 유의사항·개인정보 동의에 체크한다.',
-   '5. 세대구성원·자격 확인 항목은 이미 저장된 값을 확인하고, 새로 입력할 항목은 신청자 답과 fill 키로 채운다. 거기에 없는 항목이면 need_user.',
-   '6. 주택형(블록·형별)을 계획의 unitType으로 고른다.',
+   '4. 신청 유형(공급유형·순위)을 계획의 supply/rank대로 고르고, 유의사항·개인정보 동의에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청자격(계층) 선택지다. 같은 이름이 없으면 고르지 말고 need_user.',
+   '5. 세대구성원·자격 확인 항목은 이미 저장된 값을 확인하고, 새로 입력할 항목은 신청자 답과 fill 키로 채운다. 소득·자산은 신청자 답(월평균소득 구간, 자산 기준 이하 여부)으로 해당 여부만 고른다. 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호를 넣으라거나, 거기에 없는 항목이면 need_user.',
+   '6. 주택형(블록·형별)을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',
    '7. 최종 확인 화면에서 submit 액션으로 신청 버튼을 지정한다. 전자서명은 다른 프로그램이 처리한다.',
    '8. 접수번호(또는 접수증)가 보이면 done. 신청 내역은 https://apply.lh.or.kr/lhapply/csvc/my--sbsc-inf/sbsc-rqs-dtls--and--rsl-inq/sbsc-rqs-dtls/inq.do?mi=1246 에서 확인할 수 있다.',
   ].join('\n')},
@@ -147,19 +152,19 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '1. 첫 화면이 로그인 화면이다. 금융인증서 로그인 탭·주민번호·비밀번호는 다른 프로그램이 처리하니 wait 한다.',
    '2. 로그인 후 goto https://www.i-sh.co.kr/app/index.do 로 가서, 공고의 유형(국민임대·행복주택·장기전세·매입임대·분양 등) 아래의 "인터넷 청약"(appUser_list.do) 목록으로 들어간다. 연습 모드일 때만 같은 유형의 "청약연습하기"(appExerciseUser_list.do)를 쓴다.',
    '3. 목록에서 계획의 noticeName과 같은 공고를 고르고 신청을 시작한다. 목록에 없으면(접수기간 아님) need_user.',
-   '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 신청서 작성 항목(주소·연락처·소득·자산·세대원·배점)은 신청자 답과 fill 키로 채운다. 거기에 없는 항목이면 need_user.',
-   '5. 주택형을 계획의 unitType으로 고른다.',
+   '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청 계층이다. 신청서 작성 항목(주소·연락처·소득·자산·배점)은 신청자 답과 fill 키로 채운다(소득·자산은 해당 여부만). 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호, 거기에 없는 항목이면 need_user.',
+   '5. 주택형을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',
    '6. 최종 확인에서 submit 액션. 전자서명은 다른 프로그램이 처리한다. 접수번호가 보이면 done. 신청 내역: https://www.i-sh.co.kr/app/lay2/program/S48T8132C8133/m_49/appNoti/appNotiUser_myInsList.do',
   ].join('\n')},
- gh:{site:'gh',name:'GH 주택청약센터',start:'https://apply.gh.or.kr/login/login.do?loginTab=finc',
+ gh:{site:'gh',name:'GH 주택청약센터',start:'https://apply.gh.or.kr/login/fincCertLogin.do',
   practiceStart:'https://apply.gh.or.kr/sb/sr/sr7230/selectSbscPrctHouse.do',
   hosts:['apply.gh.or.kr','apply-cdn.gh.or.kr'],writable:[/^https:\/\/apply\.gh\.or\.kr\//],hours:'공고별 접수기간',
   guide:[
    '1. 첫 화면이 GH 주택청약센터 금융인증서 로그인 화면이다. 주민번호·비밀번호는 다른 프로그램이 처리하니 wait 한다. 정부 통합인증(Any-ID)은 쓰지 않는다.',
    '2. 로그인 후 goto https://apply.gh.or.kr/sb/sr/sr7270/selectSbscAplyHouse.do (임대주택 청약신청). 연습 모드일 때만 청약연습 https://apply.gh.or.kr/sb/sr/sr7230/selectSbscPrctHouse.do 을 쓴다.',
    '3. 계획의 noticeName과 같은 공고를 고르고 신청을 시작한다. 목록에 없으면(접수기간 아님) need_user.',
-   '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 신청서 작성 항목(주소·연락처·소득·자산·세대원·배점)은 신청자 답과 fill 키로 채운다. 거기에 없는 항목이면 need_user.',
-   '5. 주택형을 계획의 unitType으로 고른다.',
+   '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청 계층이다. 신청서 작성 항목(주소·연락처·소득·자산·배점)은 신청자 답과 fill 키로 채운다(소득·자산은 해당 여부만). 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호, 거기에 없는 항목이면 need_user.',
+   '5. 주택형을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',
    '6. 최종 확인에서 submit 액션. 전자서명은 다른 프로그램이 처리한다. 접수번호가 보이면 done.',
   ].join('\n')},
 };
@@ -175,15 +180,16 @@ export const applicationStepSchema=z.object({
 }).strict();
 export type ApplicationStep=z.infer<typeof applicationStepSchema>;
 
-// When a run may start: live and practice runs only inside the site's
-// application hours on weekdays (KST); live also only within the notice's
-// application days. Returns null when the window has already passed.
-const openHours:Record<ApplicationSite,[number,number]>={applyhome:[9*60,17*60+30],lh:[10*60,17*60],sh:[10*60,17*60],gh:[10*60,17*60]};
+// Providers publish continuous or daily intervals. Only 청약홈 uses fixed weekday hours.
 const kstParts=(d:Date)=>{const k=new Date(d.getTime()+9*3600_000);return {day:k.toISOString().slice(0,10),minutes:k.getUTCHours()*60+k.getUTCMinutes(),weekday:k.getUTCDay()};};
 const kstDate=(day:string,minutes:number)=>new Date(Date.parse(day+'T00:00:00+09:00')+minutes*60_000);
 export function applicationStartAt(plan:ApplicationPlan,mode:ApplicationMode,now=new Date()):Date|null{
- if(mode==='dry')return now;
- const [open,close]=openHours[plan.site];
+ if(mode==='dry'||(mode==='practice'&&plan.site!=='applyhome'))return now;
+ if(plan.site!=='applyhome'){
+  if(!plan.opensOn||!plan.closesOn||!plan.onlineSlots)return null;
+  return nextProviderStart(providerSlots(plan.onlineSlots,plan.supply,plan.rank,plan.opensOn,plan.closesOn),now);
+ }
+ const open=9*60,close=17*60+30;
  const first=mode==='live'&&plan.opensOn?plan.opensOn:kstParts(now).day;
  const last=mode==='live'?plan.closesOn:null;
  for(let i=0;i<60;i++){
@@ -195,4 +201,25 @@ export function applicationStartAt(plan:ApplicationPlan,mode:ApplicationMode,now
   return now>start?now:start;
  }
  return null;
+}
+
+// Practice navigation is server-selected. A missing practice type must not
+// fall through to the live instructions for another programme.
+export function practiceUrl(plan:ApplicationPlan):string|undefined {
+ const type=plan.noticeName+' '+plan.supply;
+ if(plan.site==='lh'&&/분양/.test(type)&&!/임대/.test(type))
+  return 'https://apply.lh.or.kr/lhapply/apply/silh/silh01.do?mi=1385&uppAisTpCd=05&viewType=TEST';
+ if(plan.site==='gh'&&/매입임대/.test(type))return 'https://apply.gh.or.kr/sb/sr/sr7240/selectPrchsAplyPrct.do';
+ if(plan.site!=='sh')return siteGuides[plan.site].practiceStart;
+ const routes:[RegExp,string,string,string][]=[
+  [/미리내집|장기전세주택2/,'S48T6792C6813','13',''],
+  [/장기전세/,'S48T1587C598','13','03'],
+  [/행복주택/,'S48T1594C604','65','07'],
+  [/청년안심/,'S48T2731C2771','79','10'],
+  [/매입임대/,'S48T1589C602','45','04'],
+  [/국민임대|공공임대/,'S48T1588C600','44','02'],
+ ];
+ const row=routes.find(([re])=>re.test(type.replace(/\s/g,'')));
+ if(!row)return undefined;
+ return 'https://www.i-sh.co.kr/app/lay2/program/'+row[1]+'/m_'+row[2]+'/appNoti/appExerciseUser_list.do'+(row[3]?'?splyTy='+row[3]:'');
 }
