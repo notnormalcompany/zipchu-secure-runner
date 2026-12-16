@@ -44,7 +44,26 @@ const housingLink=text=>/^(청약하기|청약신청)$/.test(text.replace(/\s/g,
 
 // In a dry run, lock requests before inspecting that control. No general
 // application POST, signature or write is permitted beyond this point.
-let shSelectionRoot='',blockedSelection='';
+let shSelectionRoot='',blockedSelection='',reviewDialog=null,lhReview=false;
+const lhInputPage=p=>config.site.site==='lh'&&config.mode==='practice'&&practiceOpened&&pinAt.login&&
+ config.site.practiceStart==='https://apply.lh.or.kr/lhapply/apply/rtho/rtho01.do?mi=1302&viewType=TEST'&&
+ p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04.do';
+function reviewKind(d,p){
+ if(!d||d.type()!=='confirm'||d.page()!==p)return;
+ const msg=d.message().replace(/\s/g,'');
+ if(lhInputPage(p)&&msg==='확인하시겠습니까?')return 'lh';
+ if(shSelectionRoot&&shHousingPage(p)&&/공급에청약하시는게맞습니까\?/.test(msg)&&!/(서명|제출|접수하시|신청하시|저장하시)/.test(msg)){
+  const unit=(config.plan.unitType||'').replace(/\s/g,'').replace(/형$/,'');
+  if(unit&&msg.split(',').some(part=>part===unit||part===unit+'㎡')&&msg.includes(config.plan.supply.replace(/\s/g,'')+'에청약'))return 'sh';
+ }
+}
+function lhReadOnly(r){
+ const u=new URL(r.url());
+ if(r.method()==='GET'&&['image','font','stylesheet','script'].includes(r.resourceType())&&!u.pathname.endsWith('.do'))return true;
+ if(u.origin==='https://apply.lh.or.kr'&&u.pathname==='/lhapply/apply/rtho/rthoLs05.do'&&r.isNavigationRequest()&&['POST','GET'].includes(r.method()))return true;
+ if(!blockedSelection&&['document','xhr','fetch'].includes(r.resourceType()))blockedSelection=u.pathname.split('/').pop().replace(/[^A-Za-z0-9_.]/g,'').slice(0,60)||'unknown';
+ return false;
+}
 function shReadOnly(r){
  const u=new URL(r.url());
  if(r.method()==='GET'&&['image','font','stylesheet','script'].includes(r.resourceType())&&!u.pathname.endsWith('.do'))return true;
@@ -132,6 +151,7 @@ async function observe(p){
     if(!text&&e.tagName==='INPUT'&&['button','submit'].includes(e.type))text=mask(e.value).slice(0,60);
     const item={ref:++n,frame:fi,kind,text};
     if(e.matches('input[type=radio],input[type=checkbox]')&&e.labels?.length) item.text=mask(e.labels[0].innerText||text).slice(0,60);
+    if(/^(청약신청|청약하기|선택|선택하기)$/.test(text.replace(/\s/g,''))&&e.closest('tr'))item.choice=mask(e.closest('tr').innerText).slice(0,230);
     if(controls.length>100)item.inView=inView(e);
     if(e===focused)item.focused=true;
     if(e.matches('input,select,textarea')){
@@ -169,6 +189,9 @@ async function ask(messages){
   const a=config.agent;
   const response=await fetch(a.endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.token},
    body:JSON.stringify({model:a.model,messages,response_format:{type:'json_object'},max_tokens:1500,temperature:0,...(a.extra||{})})});
+  if(response.status===429&&config.mode!=='live'&&a.model==='google/gemini-3.8-flash'){
+   a.model='google/gemini-3.1-flash-lite';return ask(messages);
+  }
   if(!response.ok)throw new Error('agent_http_'+response.status);
   return JSON.parse((await response.json()).choices?.[0]?.message?.content||'{}');
  }finally{clearTimeout(timer);}
@@ -248,12 +271,22 @@ function guidedChoice(p,obs,request){
  return {summary:'허용되지 않은 연습 항목'};
 }
 async function step({allowSubmit,practice}){
- if(blockedSelection)return {state:'needs_user',message:'SH 단지 선택 후 미확인 요청 차단 · '+blockedSelection};
+ if(blockedSelection)return {state:'needs_user',message:(lhReview?'LH 입력 확인':'SH 단지 선택')+' 후 미확인 요청 차단 · '+blockedSelection};
  if(closed)return {state:'failed',message:'closed'};
  const p=current();page=p;
  const info=()=>{try{const u=new URL(p.url());return {host:u.hostname,path:u.pathname.slice(0,300),title:''};}catch{return null;}};
  // A pending site dialog blocks every page read: answer it before anything else.
  if(dialogNotice&&dialogNotice!=='로그인 완료')return {state:'needs_user',message:dialogNotice,page:info()};
+ if(reviewDialog){
+  const d=reviewDialog;reviewDialog=null;
+  const kind=d===dialog&&reviewKind(d,p);
+  if(kind){
+   lhReview=kind==='lh';
+   dialog=null;await d.accept();
+   await new Promise(resolve=>setTimeout(resolve,1500));
+   return {state:'progress',message:kind==='sh'?'SH 주택형 선택 확인':'LH 신청서 입력 확인',page:info()};
+  }
+ }
  if(dialog&&guidedPractice(p)&&practice){
   if(dialog.type()!=='alert'||practice.action!=='dismiss')return {state:'needs_user',message:'사이트 확인 창',page:info()};
   const d=dialog;dialog=null;await d.dismiss();return {state:'progress',message:'안내 닫기',page:info()};
@@ -346,6 +379,7 @@ async function decide(p,info,allowSubmit,practice){
  }else if(!config.agent)return {state:'needs_user',message:'청약연습 경로 확인 필요',page:info()};
  else try{decision=await ask([{role:'system',content:system()},{role:'user',content:JSON.stringify({dialog:d?{type:d.type(),message:mask(d.message()).slice(0,400)}:null,frames:obs.texts,elements:obs.elements,previous:trace.slice(-6)})}]);}
  catch{trace.push({action:'error'});return {state:'progress',message:'잠시 후 다시 시도',page:info()};}
+ if(decision.action==='submit'&&lhInputPage(p)&&/^청약신청서입력(?:내용|사항|내역)?확인$/.test(obs.elements.find(e=>e.ref===Number(decision.ref))?.text.replace(/\s/g,'')||''))decision.action='click';
  const action=String(decision.action||'wait'),why=String(decision.why||'').slice(0,120);
  trace.push({action,why});
  if(action==='wait'){await p.waitForTimeout(1500);return {state:'progress',message:why,page:info()};}
@@ -388,19 +422,20 @@ async function decide(p,info,allowSubmit,practice){
  const el=obs.frames[target.frame].locator('[data-zipchu-ref="'+target.ref+'"]').first();
  // Route a final button through the same gate even if the model called it a click.
  const finalButton=['click','check'].includes(action)&&/최종\s*(신청|제출|확인)|전자\s*서명|신청서\s*제출|청약신청완료|접수완료|^제출$/.test(target.text);
- if(action==='click'&&housingLink(target.text)&&!shSelectionRoot&&obs.frames[target.frame]===p.mainFrame()&&shHousingPage(p)){
+ if(['click','submit'].includes(action)&&housingLink(target.text)&&!shSelectionRoot&&obs.frames[target.frame]===p.mainFrame()&&shHousingPage(p)){
   const u=new URL(p.url());
   if(await el.evaluate(e=>!e.closest('header,nav,footer,#gnavi')&&e.matches('a,button,input[type=button]'))){
    shSelectionRoot=u.pathname.slice(0,u.pathname.lastIndexOf('/')+1);
    const r=await press(el,'click');
-   if(r!=='dialog')await new Promise(resolve=>setTimeout(resolve,1200));
-   if(blockedSelection)return {state:'needs_user',message:'SH 단지 선택 후 미확인 요청 차단 · '+blockedSelection,page:info()};
+   if(r==='dialog')reviewDialog=dialog;
+   else await new Promise(resolve=>setTimeout(resolve,1200));
+   if(blockedSelection)return {state:'needs_user',message:(lhReview?'LH 입력 확인':'SH 단지 선택')+' 후 미확인 요청 차단 · '+blockedSelection,page:info()};
    return {state:'progress',message:'SH 단지 선택 후 이동 경로 확인',page:info()};
   }
  }
  if(config.site.site!=='applyhome'&&config.mode!=='live'&&action!=='submit'&&/^(청약신청|신청하기|신청완료|청약하기|접수하기|서명하기)$/.test(target.text.replace(/\s/g,'')))
   return {state:'needs_user',message:'실제 신청으로 이어질 수 있는 버튼 앞에서 멈췄어요. '+target.text.replace(/\s/g,''),page:info()};
- if(action==='submit'||finalButton){
+ if(action==='submit'||finalButton||(lhReview&&/신청|서명|제출|접수|완료/.test(target.text))){
   const text=await pageText(p);
   if(!matches(text)){
    if(++mismatches>=3)return {state:'needs_user',message:'최종 화면의 공고명·주택형이 승인한 내용과 달라 제출하지 않았어요.',page:info()};
@@ -412,7 +447,11 @@ async function decide(p,info,allowSubmit,practice){
  }
  if(forbidden.test(target.text))return {state:'progress',message:'금지된 버튼',page:info()};
  try{
-  if(action==='click'||action==='check'){const r=await press(el,action);if(r==='failed'){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패',page:info()};}if(r==='dialog')return {state:'progress',message:'안내 창이 떴어요',page:info()};}
+  if(action==='click'||action==='check'){
+   const inputCheck=action==='click'&&lhInputPage(p)&&obs.frames[target.frame]===p.mainFrame()&&/^청약신청서입력(?:내용|사항|내역)?확인$/.test(target.text.replace(/\s/g,''));
+   const r=await press(el,action);
+   if(inputCheck&&r==='dialog')reviewDialog=dialog;
+   if(r==='failed'){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패',page:info()};}if(r==='dialog')return {state:'progress',message:'안내 창이 떴어요',page:info()};}
   else if(action==='select')await el.selectOption({label:String(decision.option||'')},{timeout:5000});
   else if(action==='type'){
    const key=decision.fill===undefined?null:String(decision.fill);
@@ -448,6 +487,7 @@ try{
  if(restored){const saved=await loadSessionCookies(root+'/profile').catch(()=>[]);if(saved.length)await context.addCookies(saved).catch(()=>{});}
  await context.route('**/*',route=>{
   const r=route.request();
+  if(lhReview&&!lhReadOnly(r))return route.abort('blockedbyclient');
   if(shSelectionRoot&&!shReadOnly(r))return route.abort('blockedbyclient');
   if(!allowed(r.url()))return route.abort('blockedbyclient');
   if(!['GET','HEAD','OPTIONS'].includes(r.method())&&!writable.some(w=>w.test(r.url()))&&!new URL(r.url()).hostname.endsWith('yeskey.or.kr'))return route.abort('blockedbyclient');
