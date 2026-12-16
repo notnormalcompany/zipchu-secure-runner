@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:fba3f474c08ae47d1e92575f2b4acf87670e1a1704c419685752c86fbbc0efe7",
+  "release": "500b53454b4d",
+  "publishedAt": "2026-12-16T12:43:17.728Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/500b53454b4d",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 청약연습 항목 확인과 SH 단지 선택 후 쓰기 제한, 안내창 마스킹 수정"
+ },
+ {
   "digest": "sha256:0f09d4a6c6438fff1236538c32a30782dab743e4ac716b939801698d555cbd4b",
   "release": "2d4442518455",
   "publishedAt": "2026-12-16T11:57:09.366Z",
