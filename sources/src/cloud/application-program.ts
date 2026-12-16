@@ -42,9 +42,12 @@ function watch(p){if(loadingImages.has(p))return;const pending=new Set();loading
  p.on('request',r=>{if(r.resourceType()==='image')pending.add(r);});p.on('requestfinished',r=>pending.delete(r));p.on('requestfailed',r=>pending.delete(r));p.on('dialog',d=>{
   // A JS alert freezes DOM reads (including keypad inspection). Dismiss only
   // informational login alerts, never confirmations or signature prompts.
+  if(!submitClicked&&d.type()==='alert'&&p.url().startsWith('https://apply.lh.or.kr/')&&/^정상적으로 로그인이 되었습니다[.]?$/.test(d.message().trim())){
+   void d.dismiss().catch(()=>{});return;
+  }
   if(config.site.site!=='applyhome'&&driverBusy&&!submitClicked&&d.type()==='alert'){
    dialogNotice=/비밀번호.*(일치하지|틀|오류|실패)/.test(d.message())?'비밀번호 오류':
-    /로그인.*(성공|완료)/.test(d.message())?'로그인 완료':'로그인 안내 확인 필요';
+    /로그인.*(성공|완료|되었습니다)/.test(d.message())?'로그인 완료':'로그인 안내 확인 필요';
    void d.dismiss().catch(()=>{});return;
   }
   dialog=d;
@@ -61,7 +64,7 @@ async function needsCredentials(p){
  // Login entry on 청약홈, or any 금융인증서 screen (cloud connection, cert, PIN).
  try{const u=new URL(p.url());
   if(u.hostname==='www.applyhome.co.kr'&&u.pathname==='/co/coz/selectComplexLoginView.do'&&await p.locator('#jumin_1_3:visible').count())return true;
-  if(u.hostname==='apply.lh.or.kr'&&u.pathname==='/lhapply/apply/lo/login/inLoginPage.do'&&await p.locator('#cert1_type0_num0:visible, a.cert1:visible').count())return true;
+  if(u.hostname==='apply.lh.or.kr'&&u.pathname==='/lhapply/apply/lo/login/inLoginPage.do'&&await p.locator('#cert1_type0_num0:visible, a:is(.cert1,[data-cert="1"]):visible').count())return true;
   if(u.hostname==='www.i-sh.co.kr'&&u.pathname==='/app/lay2/program/S48T1451C1452/m_56/appNoti/appNotiUser_login.do'&&await p.locator('#ssnFrontFin:visible, a.tabs-a2:visible').count())return true;
   if(u.hostname==='apply.gh.or.kr'&&u.pathname==='/login/fincCertLogin.do'&&await p.locator('#rrn201:visible').count())return true;
  }catch{}
@@ -198,6 +201,11 @@ async function step({allowSubmit}){
   // Still loading (each inspect already waits up to 8 s for the keypad).
   if(++stuck[phase]>=20)return {state:'needs_user',message:'금융인증서 화면에서 더 진행하지 못했어요.',page:info()};
   await p.waitForTimeout(1500);return {state:'progress',message:'금융인증서 화면을 기다려요',page:info()};
+ }
+ // GH sometimes redirects a successful direct login to /login/null.
+ if(config.site.site==='gh'&&pinAt.login&&p.url()==='https://apply.gh.or.kr/login/null'){
+  await p.goto('https://apply.gh.or.kr/co/coa/selectMainView.do',{waitUntil:'domcontentloaded',timeout:30000});
+  return {state:'progress',message:'GH 로그인 후 메인 화면을 열었어요.',page:info()};
  }
  if(config.mode==='practice'&&config.site.site!=='applyhome'&&!practiceOpened){
   if(!pinAt.login||!config.site.practiceStart||!allowed(config.site.practiceStart))

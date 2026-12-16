@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:278d4046b46fcafda4cbc806613cfcca3e2d8cc73c6a12eefc62c0430cd479df",
+  "release": "03caa8919a68",
+  "publishedAt": "2026-12-16T11:18:06.228Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/03caa8919a68",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH PC 인증서 화면과 완료 안내, GH 인증 후 복귀"
+ },
+ {
   "digest": "sha256:40a242a2e67ba3cf74e8680ea966991be7cce66e1702c3bcf12db1a7ee302737",
   "release": "3012ca80febc",
   "publishedAt": "2026-12-16T11:09:47.845Z",

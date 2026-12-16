@@ -161,7 +161,7 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
   hosts:['apply.gh.or.kr','apply-cdn.gh.or.kr'],writable:[/^https:\/\/apply\.gh\.or\.kr\//],hours:'공고별 접수기간',
   guide:[
    '1. 첫 화면이 GH 주택청약센터 금융인증서 로그인 화면이다. 주민번호·비밀번호는 다른 프로그램이 처리하니 wait 한다. 정부 통합인증(Any-ID)은 쓰지 않는다.',
-   '2. 로그인 후 goto https://apply.gh.or.kr/sb/sr/sr7270/selectSbscAplyHouse.do (임대주택 청약신청). 연습 모드일 때만 청약연습 https://apply.gh.or.kr/sb/sr/sr7230/selectSbscPrctHouse.do 을 쓴다.',
+   '2. 로그인 후 매입임대는 goto https://apply.gh.or.kr/sb/sr/sr7280/selectPrchsAply.do , 그 밖의 임대는 goto https://apply.gh.or.kr/sb/sr/sr7270/selectSbscAplyHouse.do (임대주택 청약신청). 연습 모드일 때만 청약연습 https://apply.gh.or.kr/sb/sr/sr7230/selectSbscPrctHouse.do 을 쓴다.',
    '3. 계획의 noticeName과 같은 공고를 고르고 신청을 시작한다. 목록에 없으면(접수기간 아님) need_user.',
    '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청 계층이다. 신청서 작성 항목(주소·연락처·소득·자산·배점)은 신청자 답과 fill 키로 채운다(소득·자산은 해당 여부만). 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호, 거기에 없는 항목이면 need_user.',
    '5. 주택형을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',

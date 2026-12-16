@@ -108,7 +108,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
   // 청약홈 was observed first; LH청약플러스 on 2026-11-22 (same TransKey vendor,
   // digits as aria-label links instead of images).
   {origin:'https://www.applyhome.co.kr',path:'/co/coz/selectComplexLoginView.do',front:'#jumin_1_3',back:'#jumin_2_3',submit:'#yeskey'},
-  {origin:'https://apply.lh.or.kr',path:'/lhapply/apply/lo/login/inLoginPage.do',tab:'a.cert1',front:'#cert1_type0_num0',back:'#cert1_type0_num1',submit:'#btn_fincert'},
+  {origin:'https://apply.lh.or.kr',path:'/lhapply/apply/lo/login/inLoginPage.do',tab:'a:is(.cert1,[data-cert="1"])',front:'#cert1_type0_num0',back:'#cert1_type0_num1',submit:'#btn_fincert'},
   // SH 인터넷청약 and GH 주택청약센터 (observed 2026-11-22): plain password
   // fields for the back digits, typed only by this driver.
   {origin:'https://www.i-sh.co.kr',path:'/app/lay2/program/S48T1451C1452/m_56/appNoti/appNotiUser_login.do',tab:'a.tabs-a2',front:'#ssnFrontFin',back:'#ssnBackFin',submit:'nearest:a.loginbtn'},

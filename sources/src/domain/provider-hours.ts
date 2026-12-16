@@ -21,7 +21,10 @@ export function validSlot(slot:ProviderSlot){
     return new RegExp('(?:^|[^0-9])0?'+h+'(?::'+String(m).padStart(2,'0')+'(?![0-9])|시'+(m?m+'분':'(?![0-9])')+')').test(slot.evidence);
   };
   if(!documented(slot.start)||!documented(slot.end))return false;
-  if(slot.start.slice(0,10)!==slot.end.slice(0,10)&&(!/24시간|상시접수|연속접수/.test(t)||/제외|불가|중단|점검|매일/.test(t)))return false;
+  // LH phrases a continuous period as '24시간 (단, 개시일과 마감일 제외)'.
+  // Those two boundaries are already represented by the explicit clock times.
+  const limits=t.replace(/(?:개시|시작|첫)일(?:과|및|·|,|~)(?:접수)?(?:마감|종료)일제외/g,'');
+  if(slot.start.slice(0,10)!==slot.end.slice(0,10)&&(!/24시간|상시접수|연속접수/.test(t)||/제외|불가|중단|점검|매일/.test(limits)))return false;
   return true;
 }
 
