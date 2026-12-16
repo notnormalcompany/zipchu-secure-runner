@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:ab2e0f87e4a2295a218c758c50acba8d5d8ca69251c541dde84a22735b44d42b",
+  "release": "9494faf6aaef",
+  "publishedAt": "2026-12-16T14:03:03.384Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/9494faf6aaef",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 임대 청약연습 날짜 확인과 검토 이동 검증"
+ },
+ {
   "digest": "sha256:36cefcddd69ce127fddd8d3255b2ff35a292ea70d7a098ec271bfc4dc26870bd",
   "release": "df8382ef0ba5",
   "publishedAt": "2026-12-16T13:50:33.685Z",

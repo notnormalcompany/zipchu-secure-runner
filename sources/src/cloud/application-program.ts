@@ -60,7 +60,12 @@ function reviewKind(d,p){
 function lhReadOnly(r){
  const u=new URL(r.url());
  if(r.method()==='GET'&&['image','font','stylesheet','script'].includes(r.resourceType())&&!u.pathname.endsWith('.do'))return true;
- if(u.origin==='https://apply.lh.or.kr'&&u.pathname==='/lhapply/apply/rtho/rthoLs05.do'&&r.isNavigationRequest()&&['POST','GET'].includes(r.method()))return true;
+ // The TEST form validates the date before opening the review page.
+ // No arbitrary form action or certificate request can pass this guard.
+ if(u.origin==='https://apply.lh.or.kr'&&['POST','GET'].includes(r.method())){
+  if(lhInputPage(page)&&u.pathname.endsWith('/chkDate.do')&&['xhr','fetch'].includes(r.resourceType())&&r.frame()===page.mainFrame())return true;
+  if(u.pathname==='/lhapply/apply/rtho/rthoLs05.do'&&r.isNavigationRequest())return true;
+ }
  if(!blockedSelection&&['document','xhr','fetch'].includes(r.resourceType()))blockedSelection=u.pathname.split('/').pop().replace(/[^A-Za-z0-9_.]/g,'').slice(0,60)||'unknown';
  return false;
 }
