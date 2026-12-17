@@ -74,9 +74,11 @@ function explicitTestRequest(r,u){
  }else return false;
  return values.length>0&&values.every(v=>v==='TEST');
 }
+const lhReviewBlocked=new Set();
 function lhReviewRequest(r){
  const u=new URL(r.url());
  if(r.method()==='GET'&&['image','font','stylesheet','script'].includes(r.resourceType())&&!u.pathname.endsWith('.do'))return true;
+ if(r.method()==='GET'&&['apply.lh.or.kr','wait.lh.or.kr'].includes(u.hostname)&&u.pathname.endsWith('/nfsetting.json'))return true;
  // The TEST form validates the date before opening the review page.
  // No arbitrary form action or certificate request can pass this guard.
  if(u.origin==='https://apply.lh.or.kr'&&['POST','GET'].includes(r.method())){
@@ -88,7 +90,12 @@ function lhReviewRequest(r){
   }
   if(practiceDraftUsed&&u.pathname==='/lhapply/apply/rtho/rthoLs04_2.do'&&r.isNavigationRequest()&&r.frame()===page.mainFrame())return true;
  }
- if(!blockedSelection&&['document','xhr','fetch'].includes(r.resourceType()))blockedSelection=u.pathname.split('/').pop().replace(/[^A-Za-z0-9_.]/g,'').slice(0,60)||'unknown';
+ if(['document','xhr','fetch'].includes(r.resourceType())){
+  const file=u.pathname.split('/').pop();
+  const name=/^[a-zA-Z_]{1,55}[.](?:do|json|html)$/.test(file)?file:'unknown';
+  if(lhReviewBlocked.size<6)lhReviewBlocked.add(name);
+  blockedSelection=blockedSelection||name;
+ }
  return false;
 }
 function shReadOnly(r){
@@ -316,37 +323,60 @@ async function step({allowSubmit,practice}){
   if(dialog)return {state:'needs_user',message:'LH 검토 화면 안내 확인 필요',page:info()};
   // Only inspect the rendered review. Never invoke a handler, including
   // handlers for controls labelled as a practice submission.
-  const review=await p.evaluate(()=>{
-   const visible=e=>e.getClientRects().length&&!e.closest('header,nav,footer,[hidden],[aria-hidden=true],.breadcrumb,.quick_menu')&&getComputedStyle(e).visibility!=='hidden';
+  await p.waitForLoadState('load',{timeout:4000}).catch(()=>{});
+  await p.evaluate(()=>window.scrollTo(0,document.scrollingElement.scrollHeight));
+  await p.waitForTimeout(1000);
+  if(dialog)return {state:'needs_user',message:'LH 검토 화면 안내 확인 필요',page:info()};
+  const reviews=[];
+  for(const f of p.frames()){
+   if(!f.url().startsWith('https://apply.lh.or.kr/')||f!==p.mainFrame()&&!await f.frameElement().then(e=>e.isVisible()).catch(()=>false))continue;
+   const part=await f.evaluate(()=>{
+   const visible=e=>e.getClientRects().length&&!e.closest('[hidden],[inert]')&&getComputedStyle(e).visibility!=='hidden'&&getComputedStyle(e).pointerEvents!=='none';
    const compact=s=>(s||'').normalize('NFKC').replace(/\s/g,'');
-   const controls=[];
+   const controls=[],diagnostics=[];
+   const keywords=/청약|신청서|신청|연습|공급|저장|동의|제출|완료|접수|취소|서명|수정|인증|이전|다음|내용|정보|최종|확인|하기|등록|전자|입력|마감|전체|보기|작성|변경|서|및|계속|진행|닫기|제공|정정|동의|선택|전송|버튼|공동|금융|개인|자격|누르|동의함|동의합니다|이동|전단계|작성한|확정|동의서|인쇄|신고|다시|계약|점검|불가|실패|오류|시간|예외|검증|사용|동시|중복|테스트/g;
    for(const e of document.querySelectorAll('a,button,input[type=button],input[type=submit],input[type=image],[role=button],[onclick]')){
-    if(!visible(e)||e.matches(':disabled,[aria-disabled=true]'))continue;
-    const label=compact(e.innerText||e.value||e.getAttribute('aria-label')||e.title||e.alt||e.querySelector('img')?.alt);
+    const enabled=visible(e)&&!e.matches(':disabled,[aria-disabled=true]');
+    const label=compact(e.innerText?.trim()||e.getAttribute('aria-label')||e.title||e.alt||e.querySelector('img')?.alt||(e.matches('input[type=submit],input[type=button]')?e.value:'')||e.textContent);
     if(!label||label.length>55)continue;
     const href=e.getAttribute('href')||'';
     const script=(e.getAttribute('onclick')||'')+' '+(/^javascript:/i.test(href)?href:'');
     const fn=(script.match(/\b(?:fn_?)?[A-Za-z_$][A-Za-z0-9_$]{1,55}(?=\s*\()/g)||[]).filter(x=>!['void','return','if','alert','confirm'].includes(x));
-    const nav=!!e.closest('[role=navigation],.lnb,.gnb,.location,.menu,.quick,.snb')||/cntntsView|rtho01\.do|login|main\.do/i.test(href+script);
+    const nav=!!e.closest('header,nav,footer,[role=navigation],.lnb,.gnb,.location,.menu,.quick,.snb,.breadcrumb,.quick_menu')||/cntntsView|rtho01\.do|login|main\.do/i.test(href+script);
     const action=fn.find(x=>/submit|insert|regist|apply|complete|finish|save|sbsc|reqst|sign|confirm|rqs|send/i.test(x))||'';
     const submit=e.matches('button[type=submit],input[type=submit]')&&!!e.form;
     const practice=/^(?:인터넷)?청약(?:신청)?연습(?:하기|완료)$/.test(label);
-    const strong=/^(?:최종)?(?:청약)?(?:신청서?)?(?:제출(?:하기)?|전자서명|신청완료|청약완료|신청하기|접수하기)$/.test(label);
-    const hit=!nav&&!/취소|수정|조회|안내|서류|이전|목록|작성|돌아가기/.test(label)&&(strong||((practice||/^(청약|청약신청)$/.test(label))&&(submit||action)));
-    const words=label.match(/청약|신청|연습|공급|저장|동의|제출|완료|접수|취소|서명|신청서|수정|인증|이전|다음|내용|최종|확인|하기|등록|전자|입력|마감|전체|보기|작성|변경|서|및|계속|진행|닫기/g);
-    if(words&&!nav)controls.push({e,hit:!!hit,display:words.join('')+(action?'('+action+')':submit?'(submit)':'')});
+    const strong=/^(?:최종)?(?:청약)?(?:신청서?)?(?:최종)?(?:제출(?:하기)?|전자서명|신청완료|청약완료|신청하기|접수하기)(?:[(](?:연습|청약연습|전자서명)[)])?$/.test(label);
+    const hit=enabled&&!nav&&!/취소|수정|조회|안내|서류|이전|목록|작성|돌아가기/.test(label)&&(strong||((practice||/^(청약|청약신청)$/.test(label))&&(submit||action)));
+    const words=label.match(keywords);
+    if(words&&!nav){
+     const display=words.join('')+(action?'('+action+')':submit?'(submit)':'');
+     if(enabled)controls.push({e,hit:!!hit,display});
+     if(!enabled||!hit)diagnostics.push((enabled?'':'비활성 ')+display);
+    }
    }
    const hits=controls.filter(c=>c.hit);
-   const picked=hits[0]||controls.at(-1);
-   if(picked)picked.e.scrollIntoView({block:'center',behavior:'instant'});
+   const picked=hits[0]||controls.find(c=>/제출|신청완료|서명|확정/.test(c.display));
+   if(picked){
+    picked.e.scrollIntoView({block:'center',behavior:'instant'});
+    const r=picked.e.getBoundingClientRect();
+    const top=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+    if(!top||!picked.e.contains(top))hits.length=0;
+   }
    const markers=['입력내용확인','신청서확인','청약신청내역','신청내역','신청정보','신청자정보','청약연습','신청완료','공급구분','주택형','신청형별','입력사항','신청내용','서약서','오류','다시시도','처리중','비정상','로그인이필요','청약신청서','청약신청정보'];
    const body=compact(document.body.innerText);
-   return {labels:[...new Set([...hits,...controls.slice().reverse()].map(x=>x.display))].slice(0,7),count:hits.length,markers:markers.filter(x=>body.includes(x))};
-  });
+   const content=document.querySelector('#contents,main,.contents,#content,[role=main]');
+   const tail=(compact(content?.innerText||body.split('퀵메뉴')[0]).slice(-450).match(keywords)||[]).join('').slice(-68);
+   return {labels:[...new Set([...hits,...controls.slice().reverse()].map(x=>x.display))].slice(0,7),count:hits.length,markers:markers.filter(x=>body.includes(x)),tail,diagnostics:[...new Set(diagnostics)].slice(-6)};
+   }).catch(()=>null);
+   if(part)reviews.push(part);
+  }
+  const review={labels:reviews.flatMap(r=>r.labels).slice(0,6),count:reviews.reduce((n,r)=>n+r.count,0),markers:reviews.flatMap(r=>r.markers)};
+  const diagnostics=reviews.map(r=>r.diagnostics.join(',')+' / '+r.tail).join(' | ');
   const text=await pageText(p);
-  const verified=review.count===1&&matches(text)&&(!blockedSelection||blockedSelection==='nfsetting.json');
+  const verified=review.count===1&&matches(text)&&!blockedSelection;
   const details=review.labels.join(', ')||'제출 버튼 미확인';
-  const message='LH 검토 화면 · '+details+(verified?'':' · 확인 필요')+(blockedSelection?' · 차단 '+blockedSelection:'')+' · 후보 '+review.count+' · '+review.markers.join(' ')+' · 계획 '+config.submitTokens.map(t=>text.replace(/\s/g,'').includes(t)?'Y':'N').join('');
+  const message='LH 검토 화면 · '+details+(verified?'':' · 확인 필요')+(blockedSelection?' · 차단 '+[...lhReviewBlocked].join(','):'')+' · 후보 '+review.count+' · '+review.markers.join(' ')+' · 계획 '+config.submitTokens.map(t=>text.replace(/\s/g,'').includes(t)?'Y':'N').join('')+' · '+diagnostics;
   return {state:verified?'ready':'needs_user',page:info(),message:message.slice(0,395),summary:verified?text.slice(0,4000):undefined};
  }
  if(blockedSelection)return {state:'needs_user',message:(lhReview?'LH 입력 확인':'SH 단지 선택')+' 후 미확인 요청 차단 · '+blockedSelection};
