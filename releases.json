@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:b37e54520db998d6f3875d1726c2c69be88bb1a89faa033d8567df9b399a0e33",
+  "release": "711184c9f311",
+  "publishedAt": "2026-12-17T03:40:42.573Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/711184c9f311",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 검토 화면 신청 동작과 SH 임대 9개 유형의 단지 선택 확인"
+ },
+ {
   "digest": "sha256:a90db74a7f37a4aa928372e560e75d8f239a060e5787a313f5249ae717dd7a2e",
   "release": "7bd2f43581f8",
   "publishedAt": "2026-12-16T14:42:37.001Z",

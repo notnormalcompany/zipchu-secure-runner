@@ -27,10 +27,25 @@ let dialogNotice='',practiceOpened=false,practiceLoginWaits=0,scrolls=0,loginDri
 const pinAt={login:0,sign:0},stuck={login:0,sign:0};let secretAt=0;
 const trace=[];
 // SH uses 청약하기 or 청약신청 on housing rows and on later screens.
-const shChoicePath=/^\/app\/lay2\/program\/S48T(?:(?:1589C616|615C616)\/m_32|(?:1588C614|613C614)\/m_27)\/appNoti\/appNotiUser_hsCheck\.do$/;
+// Programme/module pairs linked by the nine SH rental listings.
+// The last two routes are earlier entry points for the same two programmes.
+const shHousingRoutes=new Set([
+ "S48T1587C612/m_14",
+ "S48T6792C6814/m_14",
+ "S48T1588C614/m_27",
+ "S48T1589C616/m_32",
+ "S48T1591C619/m_40",
+ "S48T1592C621/m_36",
+ "S48T1594C624/m_66",
+ "S48T572C4932/m_78",
+ "S48T2731C2712/m_79",
+ "S48T615C616/m_32",
+ "S48T613C614/m_27"
+]);
 function shHousingPage(p){
  const u=new URL(p.url());
- return config.site.site==='sh'&&config.mode==='dry'&&u.origin==='https://www.i-sh.co.kr'&&shChoicePath.test(u.pathname);
+ const route=u.pathname.match(/^\/app\/lay2\/program\/(S48T[0-9]+C[0-9]+\/m_[0-9]+)\/appNoti\/appNotiUser_hsCheck[.]do$/);
+ return config.site.site==='sh'&&config.mode==='dry'&&u.origin==='https://www.i-sh.co.kr'&&route&&shHousingRoutes.has(route[1]);
 }
 const housingLink=text=>/^(청약하기|청약신청)$/.test(text.replace(/\s/g,''));
 
@@ -299,15 +314,40 @@ async function step({allowSubmit,practice}){
  if(lhReview&&practiceDraftUsed&&!dialog&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04_2.do'){
   await p.waitForLoadState('domcontentloaded',{timeout:5000}).catch(()=>{});
   if(dialog)return {state:'needs_user',message:'LH 검토 화면 안내 확인 필요',page:info()};
-  const buttons=await p.evaluate(()=>Array.from(document.querySelectorAll('a,button,input[type=button],input[type=submit],input[type=image],[role=button]'))
-   .filter(e=>e.getClientRects().length&&!e.closest('header,nav,footer')&&getComputedStyle(e).visibility!=='hidden')
-   .map(e=>(e.innerText||e.value||e.title||e.alt||e.querySelector('img')?.alt||'').replace(/\s/g,''))
-   .filter(t=>/^(?:최종|청약|신청|서|제출|전자|서명|하기|완료|접수|다음|단계|확인|수정|이전|내용|정보|및|작성|연습|등록|저장|동의|입력|인증|공동|인증서|금융|진행|취소|돌아가기|\(|\)|·|\/)+$/.test(t)&&t.length<=36));
+  // Only inspect the rendered review. Never invoke a handler, including
+  // handlers for controls labelled as a practice submission.
+  const review=await p.evaluate(()=>{
+   const visible=e=>e.getClientRects().length&&!e.closest('header,nav,footer,[hidden],[aria-hidden=true],.breadcrumb,.quick_menu')&&getComputedStyle(e).visibility!=='hidden';
+   const compact=s=>(s||'').normalize('NFKC').replace(/\s/g,'');
+   const controls=[];
+   for(const e of document.querySelectorAll('a,button,input[type=button],input[type=submit],input[type=image],[role=button],[onclick]')){
+    if(!visible(e)||e.matches(':disabled,[aria-disabled=true]'))continue;
+    const label=compact(e.innerText||e.value||e.getAttribute('aria-label')||e.title||e.alt||e.querySelector('img')?.alt);
+    if(!label||label.length>55)continue;
+    const href=e.getAttribute('href')||'';
+    const script=(e.getAttribute('onclick')||'')+' '+(/^javascript:/i.test(href)?href:'');
+    const fn=(script.match(/\b(?:fn_?)?[A-Za-z_$][A-Za-z0-9_$]{1,55}(?=\s*\()/g)||[]).filter(x=>!['void','return','if','alert','confirm'].includes(x));
+    const nav=!!e.closest('[role=navigation],.lnb,.gnb,.location,.menu,.quick,.snb')||/cntntsView|rtho01\.do|login|main\.do/i.test(href+script);
+    const action=fn.find(x=>/submit|insert|regist|apply|complete|finish|save|sbsc|reqst|sign|confirm|rqs|send/i.test(x))||'';
+    const submit=e.matches('button[type=submit],input[type=submit]')&&!!e.form;
+    const practice=/^(?:인터넷)?청약(?:신청)?연습(?:하기|완료)$/.test(label);
+    const strong=/^(?:최종)?(?:청약)?(?:신청서?)?(?:제출(?:하기)?|전자서명|신청완료|청약완료|신청하기|접수하기)$/.test(label);
+    const hit=!nav&&!/취소|수정|조회|안내|서류|이전|목록|작성|돌아가기/.test(label)&&(strong||((practice||/^(청약|청약신청)$/.test(label))&&(submit||action)));
+    const words=label.match(/청약|신청|연습|공급|저장|동의|제출|완료|접수|취소|서명|신청서|수정|인증|이전|다음|내용|최종|확인|하기|등록|전자|입력|마감|전체|보기|작성|변경|서|및|계속|진행|닫기/g);
+    if(words&&!nav)controls.push({e,hit:!!hit,display:words.join('')+(action?'('+action+')':submit?'(submit)':'')});
+   }
+   const hits=controls.filter(c=>c.hit);
+   const picked=hits[0]||controls.at(-1);
+   if(picked)picked.e.scrollIntoView({block:'center',behavior:'instant'});
+   const markers=['입력내용확인','신청서확인','청약신청내역','신청내역','신청정보','신청자정보','청약연습','신청완료','공급구분','주택형','신청형별','입력사항','신청내용','서약서','오류','다시시도','처리중','비정상','로그인이필요','청약신청서','청약신청정보'];
+   const body=compact(document.body.innerText);
+   return {labels:[...new Set([...hits,...controls.slice().reverse()].map(x=>x.display))].slice(0,7),count:hits.length,markers:markers.filter(x=>body.includes(x))};
+  });
   const text=await pageText(p);
-  const final=buttons.some(t=>/제출|전자서명|신청완료|청약완료|신청하기|접수하기/.test(t)&&!/취소|수정/.test(t));
-  const verified=final&&matches(text)&&(!blockedSelection||blockedSelection==='nfsetting.json');
-  const labels=[...new Set(buttons)].sort((a,b)=>Number(/제출|서명/.test(b))-Number(/제출|서명/.test(a))).slice(0,8);
-  return {state:verified?'ready':'needs_user',page:info(),message:'LH 검토 화면 · '+(labels.join(', ')||'제출 버튼 미확인')+(verified?'':' · 확인 필요')+(blockedSelection?' · 차단 '+blockedSelection:''),summary:verified?text.slice(0,4000):undefined};
+  const verified=review.count===1&&matches(text)&&(!blockedSelection||blockedSelection==='nfsetting.json');
+  const details=review.labels.join(', ')||'제출 버튼 미확인';
+  const message='LH 검토 화면 · '+details+(verified?'':' · 확인 필요')+(blockedSelection?' · 차단 '+blockedSelection:'')+' · 후보 '+review.count+' · '+review.markers.join(' ')+' · 계획 '+config.submitTokens.map(t=>text.replace(/\s/g,'').includes(t)?'Y':'N').join('');
+  return {state:verified?'ready':'needs_user',page:info(),message:message.slice(0,395),summary:verified?text.slice(0,4000):undefined};
  }
  if(blockedSelection)return {state:'needs_user',message:(lhReview?'LH 입력 확인':'SH 단지 선택')+' 후 미확인 요청 차단 · '+blockedSelection};
  // A pending site dialog blocks every page read: answer it before anything else.
@@ -530,7 +570,8 @@ async function decide(p,info,allowSubmit,practice){
  if(!target)return {state:'progress',message:'대상을 찾지 못함',page:info()};
  const el=obs.frames[target.frame].locator('[data-zipchu-ref="'+target.ref+'"]').first();
  // Route a final button through the same gate even if the model called it a click.
- const finalButton=['click','check'].includes(action)&&/최종\s*(신청|제출|확인)|전자\s*서명|신청서\s*제출|청약신청완료|접수완료|^제출$/.test(target.text);
+ const lhFinal=config.site.site==='lh'&&p.url().split(/[?#]/)[0]==='https://apply.lh.or.kr/lhapply/apply/rtho/rthoLs04_2.do'&&/^(?:청약신청|청약신청하기|신청하기|청약신청서제출하기)$/.test(target.text.replace(/\s/g,''));
+ const finalButton=['click','check'].includes(action)&&(lhFinal||/최종\s*(신청|제출|확인)|전자\s*서명|신청서\s*제출|청약신청완료|접수완료|^제출$/.test(target.text));
  if(['click','submit'].includes(action)&&housingLink(target.text)&&!shSelectionRoot&&obs.frames[target.frame]===p.mainFrame()&&shHousingPage(p)){
   const u=new URL(p.url());
   if(await el.evaluate(e=>!e.closest('header,nav,footer,#gnavi')&&e.matches('a,button,input[type=button]'))){
