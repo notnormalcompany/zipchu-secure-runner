@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:178f4164d3793783ccf1ffce6410d319e3a171a541800ce9373888d86552e281",
+  "release": "3609ea749e62",
+  "publishedAt": "2026-12-17T09:05:54.951Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/3609ea749e62",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "SH·GH 신청 메뉴 탐색과 승인된 제출 동작 재확인 및 중복 제출 방지"
+ },
+ {
   "digest": "sha256:ea0b64d003a94ccc5e4b5597d313de6d88fb9baf38181ef7a7d881d508b65451",
   "release": "31f4c5b20530",
   "publishedAt": "2026-12-17T03:52:47.507Z",
