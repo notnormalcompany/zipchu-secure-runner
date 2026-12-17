@@ -1,3 +1,4 @@
+import {lhMismatch,lhTokens} from './lh-review';
 import {nextProviderStart,providerSlotSchema,providerSlots} from './provider-hours';
 import {z} from 'zod';
 import {incomePercent,type Household} from './household';
@@ -102,12 +103,14 @@ export const addressWritable=/^https:\/\/(business|www)\.juso\.go\.kr\//;
 // Words that must be visible on the page before the final submit is pressed:
 // the notice and, when chosen, the unit type. Compared without spaces.
 export function submitTokens(plan:ApplicationPlan){
+ if(plan.site==='lh')return lhTokens(plan);
  const name=plan.noticeName.replace(/\([^)]*\)|\[[^\]]*\]/g,' ').split(/\s+/).filter(w=>w.length>=2).slice(0,2);
  // 임대 주택형은 집츄가 붙인 단지·모집 대상 이름까지 담겨 있어(휘경 16형(청년)) 형 번호만 본다.
  const unit=!plan.unitType?null:plan.site==='applyhome'?plan.unitType.replace(/^0+/,''):plan.unitType.match(/(\d+(?:\.\d+)?[A-Za-z]?)\s*(?:형|㎡|m2)/)?.[1]??null;
  return [...name,...(unit?[unit]:[])].map(t=>t.replace(/\s/g,''));
 }
 export function pageMatchesPlan(text:string,plan:ApplicationPlan){
+ if(plan.site==='lh')return lhMismatch(text,plan)===null;
  const flat=text.replace(/\s/g,'');
  return submitTokens(plan).every(t=>flat.includes(t));
 }
@@ -141,7 +144,7 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '2. 실청약만 로그인 후 신청 화면으로 바로 간다: 분양주택은 goto https://apply.lh.or.kr/lhapply/apply/silh/silh01.do?mi=1060 , 임대주택은 goto https://apply.lh.or.kr/lhapply/apply/rtho/rtho01.do?mi=1204 . 공고문 조회 화면(selectWrtancList/selectWrtancInfo)은 신청 화면이 아니다.',
    '3. 신청 가능한 공고 목록에서 계획의 noticeName과 같은 공고를 고른다. 목록에 없으면(접수기간이 아니거나 신청 대상이 아님) need_user.',
    '4. 신청 유형(공급유형·순위)을 계획의 supply/rank대로 고르고, 유의사항·개인정보 동의에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청자격(계층) 선택지다. 같은 이름이 없으면 고르지 말고 need_user.',
-   '5. 세대구성원·자격 확인 항목은 이미 저장된 값을 확인하고, 새로 입력할 항목은 신청자 답과 fill 키로 채운다. 소득·자산은 신청자 답(월평균소득 구간, 자산 기준 이하 여부)으로 해당 여부만 고른다. 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호를 넣으라거나, 거기에 없는 항목이면 need_user.',
+   '5. 세대구성원·자격 확인 항목은 이미 저장된 값을 확인하고, 새로 입력할 항목은 신청자 답과 fill 키로 채운다. 소득·자산은 신청자 답(월평균소득 구간, 자산 기준 이하 여부)으로 해당 여부만 고른다. 금액 직접 입력 등 저장된 답에 없는 필수 정보는 need_user. 본인 외 세대원은 추가란과 실제 필수 요건을 구별하고 실신청에서 누락된 필수 정보는 need_user.',
    '6. 주택형(블록·형별)을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',
    '7. 최종 확인 화면에서 submit 액션으로 신청 버튼을 지정한다. 전자서명은 다른 프로그램이 처리한다.',
    '8. 접수번호(또는 접수증)가 보이면 done. 신청 내역은 https://apply.lh.or.kr/lhapply/csvc/my--sbsc-inf/sbsc-rqs-dtls--and--rsl-inq/sbsc-rqs-dtls/inq.do?mi=1246 에서 확인할 수 있다.',

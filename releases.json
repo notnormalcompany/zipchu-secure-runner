@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:5d445978f0e33d680d3d1d6e75be08bc09a5b47de5a9776cb58be95c7410620f",
+  "release": "e955f4b87d00",
+  "publishedAt": "2026-12-17T12:19:03.037Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/e955f4b87d00",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 신청서에서 공고별 순위 근거를 확인하고 블록·주택형·순위를 제출 직전 재검증합니다."
+ },
+ {
   "digest": "sha256:cc42fc39706edfda445d4d14d289ffefb4a56347d11ae03137ea22a19a0c2252",
   "release": "885699c180c7",
   "publishedAt": "2026-12-17T09:40:12.463Z",

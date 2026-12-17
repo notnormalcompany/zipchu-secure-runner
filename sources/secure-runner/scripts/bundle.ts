@@ -3,6 +3,7 @@
 // trusts. Everything here becomes part of the attested image.
 //   KMS_KEY_VERSION=projects/.../cryptoKeyVersions/1 WIP_AUDIENCE=//iam... PUBLIC_KEY_PEM_FILE=key.pem RELEASE=<git sha> npx tsx secure-runner/scripts/bundle.ts
 import {mkdir,writeFile,readFile,rm,copyFile} from 'node:fs/promises';
+import {stripTypeScriptTypes} from 'node:module';
 import {createHash} from 'node:crypto';
 import {authBrowserProgram} from '../../src/cloud/auth-browser-program';
 import {applicationProgram} from '../../src/cloud/application-program';
@@ -25,6 +26,8 @@ const files:Record<string,string>={
  'financial-driver.mjs':financialAuthDriver,'login-agent.mjs':loginAgent,'qualification-reader.mjs':qualificationReader,'registry-reader.mjs':registryReader,
 };
 for(const [name,content] of Object.entries(files))await writeFile(out+'programs/'+name,content);
+// The image runs node --check on each input, which parses plain JS even for .ts files.
+await writeFile(out+'programs/domain/lh-review.ts',stripTypeScriptTypes(await readFile(src+'domain/lh-review.ts','utf8')));
 await copyFile(src+'domain/browser-profile.ts',out+'programs/domain/browser-profile.ts');
 await copyFile(src+'cloud/browser-profile-files.ts',out+'programs/cloud/browser-profile-files.ts');
 
