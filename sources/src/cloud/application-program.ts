@@ -25,6 +25,43 @@ const dataKey=config.dataKey?Buffer.from(config.dataKey,'base64'):null;
 // names a fill key; they never go to the model.
 const fill=config.fill||{};
 delete config.controlSecret;delete config.dataKey;delete config.fill;
+// Only opaque keys cross the model boundary. A site may echo a value in
+// input.value, validation messages, the review page or an earlier action.
+const memberKeys=Object.keys(fill).filter(k=>/^member[1-9]\d*(Name|Birth)$/.test(k));
+const redactMembers=value=>{
+ let text=String(value);
+ for(const k of memberKeys){
+  const v=fill[k];
+  if(!v)continue;
+  if(k.endsWith('Birth')){
+   for(const year of [v.slice(0,4),v.slice(2,4)])text=text.replace(new RegExp(year+'[. /년-]*'+v.slice(4,6)+'[. /월-]*'+v.slice(6),'g'),'['+k+']');
+  }else text=text.replace(new RegExp([...v].map(c=>c.replace(/[.*+?^$()|[\]{}\\]/g,'\\$&')).join('\\s*'),'g'),'['+k+']');
+ }
+ return text;
+};
+const memberFilled=new Set();
+let memberForm=false,needsMemberNumber=false;
+const memberBlock=()=>config.mode==='live'&&memberForm&&Number(config.applicant?.['세대원 수(본인 포함)'])>1&&
+ (needsMemberNumber||memberKeys.length===0||Object.entries(config.applicant||{}).some(([k,v])=>/^member\d+$/.test(k)&&String(v).includes('미확인'))||memberKeys.some(k=>k.endsWith('Name')&&!memberFilled.has(k)));
+const memberStop=()=>({state:'needs_user',message:'신청서에 필요한 세대원과 입력 내용을 확인해 주세요.'});
+async function memberInput(el,key,frame,p){
+ if(config.site.site!=='lh'||frame!==p.mainFrame()||new URL(frame.url()).origin!=='https://apply.lh.or.kr'||!/^\/lhapply\/apply\/(silh|rtho)\//.test(new URL(frame.url()).pathname))return null;
+ return el.evaluate((e,kind)=>{
+  if(!e.matches('input:not([type]),input[type=text],input[type=tel],input[type=number],input[type=date]')||e.disabled||e.readOnly||e.value||!e.getClientRects().length)return null;
+  const compact=v=>String(v||'').replace(/\s/g,'');
+  const row=e.closest('tr'),table=e.closest('table');
+  const section=e.closest('fieldset,section,[role=group],.form-group')||table;
+  const header=table?.querySelector('thead tr:last-child')?.cells[e.closest('td')?.cellIndex]?.innerText;
+  if(/신청자본인|신청인본인/.test(compact(row?.innerText))||Array.from(row?.querySelectorAll('select')||[]).some(x=>compact(x.selectedOptions[0]?.text)==='본인'))return null;
+  const label=compact([e.title,e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],l=>l.innerText),header,row?.querySelector('th')?.innerText].join(' '));
+  const context=compact([label,table?.caption?.innerText,table?.querySelector('thead')?.innerText,section?.querySelector('legend,h2,h3,h4')?.innerText,table?.parentElement?.previousElementSibling?.innerText?.slice(-100)].join(' '));
+  if(!/세대원|세대구성원|가구원|세대구성정보/.test(context)||/신청자본인|신청인성명|신청자성명|신청자이름|대리인|연락처|주소|비밀번호/.test(label))return null;
+  if(kind==='Name')return /성명|이름/.test(label)&&e.type==='text'?'name':null;
+  if(/생년월일/.test(label)&&!/뒷자리|후단|주민번호|주민등록번호/.test(label))return e.type==='date'?'date':e.maxLength===6?'short':'full';
+  const first=e.closest('td')?.querySelector('input:not([type=hidden])')===e;
+  return /주민등록번호|주민번호/.test(label)&&!/뒷자리|후단/.test(label)&&(/앞자리|앞6|전단|생년월일/.test(label)||first)&&e.maxLength===6?'short':null;
+ },key.endsWith('Name')?'Name':'Birth');
+}
 const hosts=new Set([...config.site.hosts,'4user.yeskey.or.kr','cert.yeskey.or.kr']);
 const allowed=raw=>{try{const u=new URL(raw);return u.protocol==='https:'&&(hosts.has(u.hostname)||u.hostname.endsWith('.yeskey.or.kr'));}catch{return false;}};
 const writable=config.site.writable.map(s=>new RegExp(s));
@@ -265,7 +302,7 @@ async function observe(p){
  }
  return {frames,elements,texts};
 }
-async function pageText(p){let t='';for(const f of p.frames()){if(!allowed(f.url()))continue;t+=' '+await f.locator('body').innerText({timeout:3000}).catch(()=>'');}return mask(t);}
+async function pageText(p){let t='';for(const f of p.frames()){if(!allowed(f.url()))continue;t+=' '+await f.locator('body').innerText({timeout:3000}).catch(()=>'');}return redactMembers(mask(t));}
 let selectedRank='';
 const mismatch=text=>config.site.site==='lh'?lhMismatch(text,config.plan,selectedRank||config.plan.rank):null;
 const matches=text=>{if(config.site.site==='lh')return !mismatch(text);const flat=text.replace(/\s/g,'');return config.submitTokens.every(t=>flat.includes(t));};
@@ -279,7 +316,7 @@ async function ask(messages){
  try{
   const a=config.agent;
   const response=await fetch(a.endpoint,{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.token},
-   body:JSON.stringify({model:a.model,messages,response_format:{type:'json_object'},max_tokens:1500,temperature:0,...(a.extra||{})})});
+   body:JSON.stringify({model:a.model,messages:messages.map(m=>({...m,content:redactMembers(m.content)})),response_format:{type:'json_object'},max_tokens:1500,temperature:0,...(a.extra||{})})});
   if(response.status===429&&config.mode!=='live'&&a.model==='google/gemini-3.8-flash'){
    a.model='google/gemini-3.1-flash-lite';return ask(messages);
   }
@@ -292,6 +329,7 @@ const menuGuide='2. 현재 화면의 lists에 있는 신청 메뉴를 open_list�
 const lhRules=()=>config.site.site!=='lh'||config.mode==='practice'?'':[
  'LH 일반공급의 청약통장 순위가 계획과 공급명에 모두 미지정(해당없음)이고 실제 순위 선택란이 있으면 화면의 해당 공고·지역에 적용되는 순위 안내와 저장된 답을 대조해 판단한다. 명시된 순위는 바꾸지 않는다. 가입기간, 납입 회차, 세대주 등 적용 조건을 모두 확인한다. 1순위 요건이 하나라도 명백히 불충족하고 2순위 요건을 충족할 때만 2순위를 고른다. 정보 부족은 불충족이 아니다. 판단 불가 시 need_user.',
  '순위 선택 동작에 rankRule(근거가 된 화면 문구 원문 6자 이상), rankFact(대조한 신청자 답 키), why(판단 이유)를 포함한다. 선택한 순위: '+(selectedRank||'없음'),
+ memberKeys.length?'등본과 신청서 안내를 대조해 신청 대상 세대원만 입력한다. memberN은 동일세대의 본인 외 한 명이다. 이미 등록된 사람을 중복 추가하지 않는다. 세대원 행을 한 명씩 추가하고 type의 fill로 memberNName(성명), memberNBirth(생년월일 또는 주민번호 앞 6자리)를 사용한다. 실제 값은 직접 쓰지 않는다. 세대주와의 관계를 신청자와의 관계로 바꾸지 않는다. 관계가 미확인이면 추정 금지. 뒷자리·관계가 없어도 검증 모드에서는 가능한 세대원 필드를 먼저 입력하고, 중간 확인에서 누락된 항목만 보고한다. 실신청은 필수 항목 미확인 시 need_user.':'',
  '세대원 추가란만으로 필수를 추정하지 않는다. 공고와 안내, 기존 등록 행, 검증 문구로 입력 대상과 누락 여부를 확인한다. 모르는 정보는 만들지 않는다. 단순 안내는 읽고 닫는다. 입력내용 확인은 중간 검토이며 최종 제출 버튼과 구별한다.',
  config.mode==='dry'?'검증 중에는 미확인 추가 세대원 정보를 비워 두고 중간 검토로 이동할 수 있다. 허위 확인은 금지한다. 차단 시 실제 오류 문구에서 개인정보를 빼고 reason으로 보고한다.':'실신청에서 필요한 세대원 정보가 빠졌거나 입력 대상이 불분명하면 제출하지 말고 need_user로 필요한 항목을 알린다.'
 ].join('\n');
@@ -508,6 +546,7 @@ async function step({allowSubmit,practice}){
   return {state:'progress',message:'청약연습 화면을 열었어요',page:info()};
  }
  if(config.mode==='live'&&submitRef&&allowSubmit&&!submitClicked){
+  if(memberBlock())return memberStop();
   const target=submitRef;submitRef=null;
   const el=target.frame.locator('[data-zipchu-ref="'+target.ref+'"]').first();
   const text=await pageText(p);
@@ -574,8 +613,10 @@ async function decide(p,info,allowSubmit,practice){
  if(config.site.site==='lh'){
   obs.elements=obs.elements.filter(t=>!/(?:SMS|문자(?:메시지)?)(?:.*)(?:수신|동의)|(?:선택|마케팅|광고).*동의|동의.*\(선택\)/i.test(t.text.replace(/\s/g,'')));
  }
+ if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))needsMemberNumber=true;
  const menus=d?[]:await applicationLists(p);
  if(!d&&!practice)describeFields(obs);
+ if(config.site.site==='lh'&&obs.elements.some(t=>/세대원|세대구성원|가구원/.test([t.section,t.text,t.row].join(' '))&&/성명|이름|주민등록번호|생년월일|추가/.test([t.section,t.text,t.row].join(' '))))memberForm=true;
  let decision;
  if(practice?.action==='housing'&&shHousingPage(p)&&!shSelectionRoot&&!dialog){
   const links=obs.elements.filter(t=>housingLink(t.text)&&obs.frames[t.frame]===p.mainFrame());
@@ -619,6 +660,7 @@ async function decide(p,info,allowSubmit,practice){
   if(confirmSubmit&&decision.accept===true&&!submitClicked){
    // The site's own "apply?" confirmation is the submit itself.
    if(config.mode!=='live')return {state:'ready',message:'제출 확인 창 직전에서 멈췄어요.',page:info(),summary:mask(d.message()).slice(0,400)};
+   if(memberBlock())return memberStop();
    if(!allowSubmit){return {state:'ready',message:'제출 확인 창',page:info(),summary:mask(d.message()).slice(0,400)};}
    submitClicked=true;submittedAt=Date.now();
   }
@@ -694,6 +736,7 @@ async function decide(p,info,allowSubmit,practice){
    return {state:'progress',message:'최종 화면에서 공고명·주택형을 확인하지 못했어요.',page:info()};
   }
   if(config.mode!=='live')return {state:'ready',message:'제출 직전에서 멈췄어요.',page:info(),summary:text.slice(0,4000)};
+  if(memberBlock())return memberStop();
   const node=await el.elementHandle({timeout:1500}).catch(()=>null);
   const control=node&&await node.evaluate(submitIdentity).catch(()=>null);
   if(!control)return {state:'needs_user',message:'제출 항목을 다시 확인할 수 없어요.',page:info()};
@@ -716,10 +759,24 @@ async function decide(p,info,allowSubmit,practice){
   else if(action==='type'){
    const key=decision.fill===undefined?null:String(decision.fill);
    if(key!==null&&!Object.hasOwn(fill,key))return {state:'progress',message:'입력할 값이 없어요',page:info()};
-   const text=key!==null?String(fill[key]):String(decision.text||'');
+   let text=key!==null?String(fill[key]):String(decision.text||'');
+   if(key&&memberKeys.includes(key)){
+    if(memberFilled.has(key))return memberStop();
+    const format=await memberInput(el,key,obs.frames[target.frame],p);
+    if(!format)return {state:'progress',message:'세대원 입력란의 용도와 기존 등록 여부를 다시 확인해 주세요.',page:info()};
+    memberForm=true;
+    if(format==='short'&&/주민/.test([target.text,target.row].join(' ')))needsMemberNumber=true;
+    if(format==='short')text=text.slice(2);
+    if(format==='date')text=text.slice(0,4)+'-'+text.slice(4,6)+'-'+text.slice(6);
+   }
    if(key===null&&/01[016789][\s-]?\d{3,4}[\s-]?\d{4}/.test(text))return {state:'progress',message:'입력 거절',page:info()};
    if(text.length>140||/\d{6}\s*-?\s*[1-8]\d{6}/.test(text)||target.kind==='input:password')return {state:'progress',message:'입력 거절',page:info()};
    await el.fill(text,{timeout:5000});
+   if(key&&memberKeys.includes(key)){
+    if(await el.inputValue()!==text)return memberStop();
+    memberFilled.add(key);
+    return {state:'progress',message:key.endsWith('Name')?'세대원 성명 입력 확인':'세대원 생년월일 입력 확인',page:info()};
+   }
   }else return {state:'progress',message:'알 수 없는 동작',page:info()};
  }catch{return {state:'progress',message:'동작 실패',page:info()};}
  await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});
@@ -779,7 +836,7 @@ try{
   // One blocked browser call must not freeze the session for every later call.
   const run=Promise.race([work,new Promise(r=>setTimeout(()=>r(req.url==='/step'?{state:'progress',message:'브라우저 응답을 기다려요'}:{error:'timeout'}),70000))]);
   queue=run.catch(()=>{});
-  try{res.end(JSON.stringify(await run));}catch{res.writeHead(500);res.end('{"error":"step_failed"}');}
+  try{const result=await run;res.end(req.url==='/step'?redactMembers(JSON.stringify(result)):JSON.stringify(result));}catch{res.writeHead(500);res.end('{"error":"step_failed"}');}
  });
  server.listen(Number(process.env.PORT||3000),process.env.ZIPCHU_ROOT?'127.0.0.1':'0.0.0.0');
  await writeFile(root+'/ready.json',JSON.stringify({ready:true,restored}),{mode:0o600});

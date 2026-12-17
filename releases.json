@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:844187d980bbec6756cf7c5fa6ce7409787045d5c59ded760a38de5ec56ecd04",
+  "release": "e05cfa2708b7",
+  "publishedAt": "2026-12-17T12:37:36.948Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/e05cfa2708b7",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 세대원 이름과 생년월일을 검증된 입력란에 채우고 모델에 보내기 전에 가립니다."
+ },
+ {
   "digest": "sha256:5d445978f0e33d680d3d1d6e75be08bc09a5b47de5a9776cb58be95c7410620f",
   "release": "e955f4b87d00",
   "publishedAt": "2026-12-17T12:19:03.037Z",
