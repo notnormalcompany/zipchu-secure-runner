@@ -105,7 +105,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
     else if(pick(/^일반$/)&&pick(/^상세$/))want=pick(detailed?/^상세$/:/^일반$/);
     else if(pick(/본인\s*출력/))want=pick(/본인\s*출력/);
     else if(pick(/^등본$/)&&pick(/^초본$/))want=pick(/^등본$/);
-    else if(/주민\s*등록\s*번호|뒷\s*자리/.test(label+' '+texts.join(' ')))want=pick(/미\s*포함|미\s*표시|표시\s*안|비공개/);
+    else if(/주민\s*등록\s*번호|뒷\s*자리/.test(label+' '+texts.join(' ')))want=detailed?(pick(/세대\s*전부|전부\s*(포함|표시|공개)|세대\s*전원/)||pick(/^포함$|^표시$|^공개$/)):pick(/미\s*포함|미\s*표시|표시\s*안|비공개/);
     else if(/과거|주소\s*변동/.test(label))want=pick(/미\s*포함/);
     else if(pick(/^포함$/)&&pick(/미\s*포함/))want=pick(/^포함$/);
     if(want&&!want.checked){press(want);steps.push('radio:'+labelOf(want));}
@@ -116,9 +116,9 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
     if(!c.checked&&/동의|확인했|확인하였/.test(t)&&!/미동의|동의하지/.test(t)){press(c);steps.push('check:'+t.slice(0,20));continue;}
     // 선택 발급 items: the household lines in, the number's back digits and
     // past addresses out.
-    const never=/뒷\s*자리|과거/.test(t);
+    const never=detailed?/과거/.test(t):/뒷\s*자리|과거/.test(t);
     if(c.checked&&never){press(c);steps.push('uncheck:'+t.slice(0,20));}
-    else if(!c.checked&&!never&&/전입|변동\s*일|세대\s*구성|세대주|관계|세대원|동거인|발생\s*일|신고\s*일|이름|성명/.test(t)){press(c);steps.push('check:'+t.slice(0,20));}
+    else if(!c.checked&&!never&&(/전입|변동\s*일|세대\s*구성|세대주|관계|세대원|동거인|발생\s*일|신고\s*일|이름|성명/.test(t)||detailed&&/뒷\s*자리/.test(t))){press(c);steps.push('check:'+t.slice(0,20));}
    }
    for(const s of document.querySelectorAll('select')){if(visible(s))forms.push(('select:'+groupOf(s)+' :: '+[...s.options].slice(0,8).map(o=>m(o.text)).join('/')+' :: '+m(s.options[s.selectedIndex]?.text)).slice(0,140));}
    const buttons=[...document.querySelectorAll('button,a,input[type=button],input[type=submit]')].filter(visible).map(e=>m(e.value||e.innerText).slice(0,20)).filter(t=>t&&t.length<=16);
@@ -298,8 +298,8 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   }
   throw new Error('invalid_action');
  }
- // A separate member opt-in requests explicit relationships, never ID suffixes
- // or past addresses. Do not let the general agent retry this request.
+ // A separate member opt-in requests explicit relationships and every
+ // member's 뒷자리, never past addresses. Do not let the general agent retry this request.
  async function memberPurpose(){
   const checkOptions=()=>page.evaluate(()=>{
    const controls=[...document.querySelectorAll('input[type=checkbox],input[type=radio]')];
@@ -311,7 +311,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    const flags={select:/^선택발급/,detail:/^상세/,delivery:/본인출력/,household:/세대구성원정보/,relation:/세대주와의관계/,suffix:/주민등록번호뒷자리/,history:/과거.*주소변동/};
    return Object.entries(flags).filter(([key,re])=>{
     const rows=checks.filter(c=>re.test(c.label));
-    const want=key!=='suffix'&&key!=='history';
+    const want=key!=='history';
     return !rows.length||rows.some(c=>c.on!==want);
    }).map(([key])=>key);
   });
@@ -413,7 +413,8 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    const viewer=await capture(target);
    if(place?.members){
     const text=viewer.frames.map(f=>f.text).join('\n');
-    if(!/\d{6}-\d\*{6}/.test(text)||/(?:^|\D)\d{6}[- ]?\d{7}(?!\d)/.test(text))throw Error('document_mask');
+    // Issued with 뒷자리 for every member: a masked number means the choice did not hold.
+    if(!/(?:^|\D)\d{6}-\d{7}(?!\d)/.test(text)||/\d{6}-\d\*{6}/.test(text))throw Error('document_mask');
     viewer.image=null;viewer.pdf=null;
    }
    out.viewer={title:viewer.title,length:viewer.length,frames:viewer.frames.map(f=>f.url),image:!!viewer.image};

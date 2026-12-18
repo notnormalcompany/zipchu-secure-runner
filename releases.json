@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:e2cc86207e9db05b944a350ec66236482ec28d341c65127544acfd437f063838",
+  "release": "48d4910040cb",
+  "publishedAt": "2026-12-18T07:38:53.649Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/48d4910040cb",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 세대원 주민등록번호 뒷자리 자동 입력(실행기 직접 입력, 모델 비노출), 세대원 동의 시 등본 뒷자리 포함 발급"
+ },
+ {
   "digest": "sha256:6fdc06d6a035f1eab05c0cc73b15bf7da33bcf1621b3d3722aa43012483cf962",
   "release": "31b3c32fb1ad",
   "publishedAt": "2026-12-18T05:57:42.178Z",

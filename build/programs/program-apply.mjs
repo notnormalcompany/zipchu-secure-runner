@@ -17,6 +17,10 @@ const dataKey=config.dataKey?Buffer.from(config.dataKey,'base64'):null;
 // names a fill key; they never go to the model.
 const fill=config.fill||{};
 delete config.controlSecret;delete config.dataKey;delete config.fill;
+// 세대원 주민등록번호 뒷자리: never a model fill key. Only this program types
+// one, into the 뒷자리 box paired with that member's 앞자리 it just filled.
+const residents={};
+for(const k of Object.keys(fill))if(/^member[1-9]\d*Resident$/.test(k)){if(/^[1-8]\d{6}$/.test(String(fill[k])))residents[k]=String(fill[k]);delete fill[k];}
 // Only opaque keys cross the model boundary. A site may echo a value in
 // input.value, validation messages, the review page or an earlier action.
 const memberKeys=Object.keys(fill).filter(k=>/^member[1-9]\d*(Name|Birth)$/.test(k));
@@ -29,13 +33,19 @@ const redactMembers=value=>{
    for(const year of [v.slice(0,4),v.slice(2,4)])text=text.replace(new RegExp(year+'[. /년-]*'+v.slice(4,6)+'[. /월-]*'+v.slice(6),'g'),'['+k+']');
   }else text=text.replace(new RegExp([...v].map(c=>c.replace(/[.*+?^$()|[\]{}\\]/g,'\\$&')).join('\\s*'),'g'),'['+k+']');
  }
+ for(const [k,v] of Object.entries(residents))text=text.replace(new RegExp('(?<!\\d)'+v.split('').join('[\\s-]?')+'(?!\\d)','g'),'['+k+']');
  return text;
 };
 const memberFilled=new Set();
-let memberForm=false,needsMemberNumber=false;
+const memberIds=[...new Set(memberKeys.map(k=>k.replace(/(Name|Birth)$/,'')))];
+const residentReady=memberIds.length>0&&memberIds.every(m=>residents[m+'Resident']);
+let memberForm=false,needsMemberNumber=false,memberNumberForm=false;
+// A 세대원 주민등록번호 box: fillable when every member's 뒷자리 is known.
+const numberNeeded=()=>{memberNumberForm=true;if(!residentReady)needsMemberNumber=true;};
+const residentMissing=()=>memberNumberForm&&memberIds.some(m=>memberFilled.has(m+'Name')&&!memberFilled.has(m+'Resident'));
 const memberBlock=()=>{
  if(config.mode!=='live'||!memberForm)return false;
- if(needsMemberNumber)return true;
+ if(needsMemberNumber||residentMissing())return true;
  const size=Number(config.applicant?.['세대원 수(본인 포함)']);
  if(!Number.isInteger(size)||size<1)return true;
  const relationships=Object.entries(config.applicant||{}).filter(([k])=>/^member\d+$/.test(k));
@@ -43,7 +53,8 @@ const memberBlock=()=>{
  return relationships.length!==size-1||relationships.some(([key,v])=>String(v).includes('미확인')||!memberFilled.has(key+'Name'));
 };
 const memberStop=()=>({state:'needs_user',message:needsMemberNumber?
- 'LH 신청서에 세대원 주민등록번호 입력란이 있어요. 아직 제출하지 않았어요. 집츄 채팅에 번호를 보내지 말고 LH청약플러스에서 직접 신청해 주세요.':
+ 'LH 신청서에 세대원 주민등록번호 입력란이 있는데 저장된 세대원 번호가 없어요. 아직 제출하지 않았어요. 세대원 자동 입력을 켜 두면 다음 등본 발급 때 번호까지 저장돼요. 집츄 채팅에 번호를 보내지 말고 LH청약플러스에서 직접 신청해 주세요.':
+ residentMissing()?'LH 신청서의 세대원 주민등록번호 뒷자리 칸에 번호를 넣지 못했어요(보안 키패드이거나 칸을 하나로 특정하지 못함). 아직 제출하지 않았어요. LH청약플러스에서 직접 확인해 주세요.':
  '세대원 범위와 신청자와의 관계를 확인해 주세요. 배우자가 다른 등본에 있으면 배우자 세대도 확인해야 해요.'});
 async function memberInput(el,key,frame,p){
  if(config.site.site!=='lh'||frame!==p.mainFrame()||new URL(frame.url()).origin!=='https://apply.lh.or.kr'||!/^\/lhapply\/apply\/(silh|rtho)\//.test(new URL(frame.url()).pathname))return null;
@@ -104,11 +115,48 @@ async function fillMemberBirth(row,key){
  const {input,format}=candidates[0],v=fill[birth];
  if(!/^\d{8}$/.test(v))return;
  const value=format==='full'?v:format==='date'?v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6):v.slice(2);
- if(format==='front')needsMemberNumber=true;
+ if(format==='front')numberNeeded();
  await input.fill(value,{timeout:3000});
  if((await input.inputValue()).replace(/\D/g,'')!==value.replace(/\D/g,''))return;
  memberFilled.add(birth);
+ if(format==='front')await fillMemberResident(input,birth);
  return true;
+}
+// The 뒷자리 box next to this member's 앞자리: the nearest container holding
+// exactly one 앞자리 and one empty 뒷자리 box. Secure keypads are left alone.
+async function fillMemberResident(front,key){
+ const id=key.replace(/(Name|Birth)$/,''),v=residents[id+'Resident'];
+ if(!v||memberFilled.has(id+'Resident'))return 'none';
+ const found=await front.evaluate(f=>{
+  const label=e=>[e.title,e.placeholder,e.getAttribute('aria-label'),e.name,e.id,...Array.from(e.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
+  const shown=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
+  const back=e=>e!==f&&e.tagName==='INPUT'&&shown(e)&&['text','tel','password','number',''].includes(e.getAttribute('type')??'')&&
+   (/뒷자리|뒤자리|뒤7|후단|후반/.test(label(e))||e.maxLength===7&&!!(f.compareDocumentPosition(e)&Node.DOCUMENT_POSITION_FOLLOWING));
+  const front6=e=>e.tagName==='INPUT'&&shown(e)&&e.maxLength===6;
+  for(let a=f.parentElement,i=0;a&&a!==document.body&&i<5;a=a.parentElement,i++){
+   if([...a.querySelectorAll('input')].filter(front6).length>1)return 'ambiguous';
+   const tails=[...a.querySelectorAll('input')].filter(back);
+   if(tails.length>1)return 'ambiguous';
+   if(tails.length!==1)continue;
+   const t=tails[0];
+   if(t.disabled||t.readOnly)return 'locked';
+   if(t.value)return 'filled';
+   if(t.closest('[data-tk-kbdType],[data-tk-kbdtype],.transkey_div,.keypad_area')||t.hasAttribute('data-tk-kbdType'))return 'keypad';
+   for(const x of document.querySelectorAll('[data-zipchu-resident]'))x.removeAttribute('data-zipchu-resident');
+   t.setAttribute('data-zipchu-resident','1');
+   return 'ok';
+  }
+  return 'missing';
+ }).catch(()=>'missing');
+ if(found!=='ok')return found;
+ const box=front.locator('xpath=/ancestor::body').locator('[data-zipchu-resident="1"]');
+ try{
+  await box.fill(v,{timeout:3000});
+  if(await box.inputValue()!==v){await box.fill('',{timeout:2000}).catch(()=>{});return 'mismatch';}
+  memberFilled.add(id+'Resident');
+  return 'ok';
+ }catch{return 'failed';}
+ finally{await box.evaluate(e=>e.removeAttribute('data-zipchu-resident')).catch(()=>{});}
 }
 async function fillMemberRelation(row,key){
  const answer=String(config.applicant?.[key.slice(0,-4)]||'');
@@ -370,7 +418,7 @@ async function observe(p){
    return {items,memberNumber,host:location.hostname,path:location.pathname,title:document.title,text:(layer?'[열린 팝업] ':view?'[현재 화면] '+view+' ':'')+mask((layer?scope:document.body)?.innerText||'').slice(0,2500)};
   },{fi,start:elements.length?elements.at(-1).ref:0,secure}).catch(()=>null);
   if(!got)continue;
-  if(config.site.site==='lh'&&got.memberNumber){memberForm=true;needsMemberNumber=true;}
+  if(config.site.site==='lh'&&got.memberNumber){memberForm=true;numberNeeded();}
   if(config.site.site==='lh'&&got.items.some(t=>/^[12]순위$/.test(t.text.replace(/\s/g,'')))){
    const body=mask(await f.locator('body').innerText({timeout:3000}).catch(()=>''));
    const at=body.search(/(?:청약통장|입주자저축|순위\s*안내)/);
@@ -407,7 +455,7 @@ const menuGuide='2. 현재 화면의 lists에 있는 신청 메뉴를 open_list�
 const lhRules=()=>config.site.site!=='lh'||config.mode==='practice'?'':[
  'LH 일반공급의 청약통장 순위가 계획과 공급명에 모두 미지정(해당없음)이고 실제 순위 선택란이 있으면 화면의 해당 공고·지역에 적용되는 순위 안내와 저장된 답을 대조해 판단한다. 명시된 순위는 바꾸지 않는다. 가입기간, 납입 회차, 세대주 등 적용 조건을 모두 확인한다. 1순위 요건이 하나라도 명백히 불충족하고 2순위 요건을 충족할 때만 2순위를 고른다. 정보 부족은 불충족이 아니다. 판단 불가 시 need_user.',
  '순위 선택 동작에 rankRule(근거가 된 화면 문구 원문 6자 이상), rankFact(대조한 신청자 답 키), why(판단 이유)를 포함한다. 선택한 순위: '+(selectedRank||'없음'),
- memberKeys.length?'등본과 신청서 안내를 대조해 신청 대상 세대원만 입력한다. memberN은 동일세대의 본인 외 한 명이다. 이미 등록된 사람을 중복 추가하지 않는다. 신청자와의 관계는 직접 선택하지 않는다. 관계 선택란이 먼저 보여도 성명을 먼저 입력하면 실행기가 확인된 관계와 생년월일을 같은 사람에게 채운다. 세대원 행을 한 명씩 추가하고 type의 fill로 memberNName(성명), memberNBirth(생년월일 또는 주민번호 앞 6자리)를 사용한다. 실제 값은 직접 쓰지 않는다. 세대주와의 관계를 신청자와의 관계로 바꾸지 않는다. 관계가 미확인이면 추정 금지. 뒷자리·관계가 없어도 가능한 세대원 필드를 먼저 입력하고, 중간 확인에서 누락된 항목만 보고한다. 실신청은 필수 항목 미확인 시 need_user.':'',
+ memberKeys.length?'등본과 신청서 안내를 대조해 신청 대상 세대원만 입력한다. memberN은 동일세대의 본인 외 한 명이다. 이미 등록된 사람을 중복 추가하지 않는다. 신청자와의 관계는 직접 선택하지 않는다. 관계 선택란이 먼저 보여도 성명을 먼저 입력하면 실행기가 확인된 관계와 생년월일을 같은 사람에게 채운다. 세대원 행을 한 명씩 추가하고 type의 fill로 memberNName(성명), memberNBirth(생년월일 또는 주민번호 앞 6자리)를 사용한다. 주민번호 뒷자리 칸은 앞자리를 넣으면 실행기가 같은 사람 칸에 채우므로 직접 고르거나 입력하지 않는다. 실제 값은 직접 쓰지 않는다. 세대주와의 관계를 신청자와의 관계로 바꾸지 않는다. 관계가 미확인이면 추정 금지. 관계가 없어도 가능한 세대원 필드를 먼저 입력하고, 중간 확인에서 누락된 항목만 보고한다. 실신청은 필수 항목 미확인 시 need_user.':'',
  '세대원 추가란만으로 필수를 추정하지 않는다. 공고와 안내, 기존 등록 행, 검증 문구로 입력 대상과 누락 여부를 확인한다. 모르는 정보는 만들지 않는다. 단순 안내는 읽고 닫는다. 입력내용 확인은 중간 검토이며 최종 제출 버튼과 구별한다.',
  config.mode==='dry'?'검증 중에는 미확인 추가 세대원 정보를 비워 두고 중간 검토로 이동할 수 있다. 허위 확인은 금지한다. 차단 시 실제 오류 문구에서 개인정보를 빼고 reason으로 보고한다.':'실신청에서 필요한 세대원 정보가 빠졌거나 입력 대상이 불분명하면 제출하지 말고 need_user로 필요한 항목을 알린다.'
 ].join('\n');
@@ -696,7 +744,7 @@ async function decide(p,info,allowSubmit,practice){
  if(!d&&!practice)describeFields(obs);
  if(config.site.site==='lh'&&(obs.texts.some(f=>/세대원\s*(추가|정보)|세대구성원\s*입력/.test(f.text))||obs.elements.some(t=>/세대원|세대구성원|가구원/.test([t.section,t.text,t.row].join(' '))&&/성명|이름|주민등록번호|생년월일|추가/.test([t.section,t.text,t.row].join(' ')))))memberForm=true;
  // Some forms label the field only as 주민등록번호 under a separate heading.
- if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))needsMemberNumber=true;
+ if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))numberNeeded();
  const incompleteNumber=config.mode==='live'&&needsMemberNumber&&!submitClicked;
  if(incompleteNumber&&memberKeys.every(k=>memberFilled.has(k)))return memberStop();
  let decision;
@@ -856,7 +904,7 @@ async function decide(p,info,allowSubmit,practice){
     const format=await memberInput(el,key,obs.frames[target.frame],p);
     if(!format)return {state:'progress',message:'세대원 입력란의 용도와 기존 등록 여부를 다시 확인해 주세요.',page:info()};
     memberForm=true;
-    if(format==='short'&&/주민/.test([target.text,target.row].join(' ')))needsMemberNumber=true;
+    if(format==='short'&&/주민/.test([target.text,target.row].join(' ')))numberNeeded();
     if(format==='short')text=text.slice(2);
     if(format==='date')text=text.slice(0,4)+'-'+text.slice(4,6)+'-'+text.slice(6);
    }
@@ -870,8 +918,12 @@ async function decide(p,info,allowSubmit,practice){
      const row=await memberRow(el,key);
      if(row){
       await fillMemberRelation(row,key);
-      if(await fillMemberBirth(row,key))return {state:'progress',message:'세대원 성명 입력 확인 · 세대원 생년월일 입력 확인',page:info()};
+      if(await fillMemberBirth(row,key))return {state:'progress',message:'세대원 성명 입력 확인 · 세대원 생년월일 입력 확인'+(memberFilled.has(key.slice(0,-4)+'Resident')?' · 세대원 주민등록번호 뒷자리 입력 확인':''),page:info()};
      }
+    }else if(memberNumberForm){
+     const r=await fillMemberResident(el,key);
+     if(r==='ok')return {state:'progress',message:'세대원 생년월일 입력 확인 · 세대원 주민등록번호 뒷자리 입력 확인',page:info()};
+     if(config.mode==='live'&&r!=='none'&&r!=='missing')return memberStop();
     }
     return {state:'progress',message:key.endsWith('Name')?'세대원 성명 입력 확인':'세대원 생년월일 입력 확인',page:info()};
    }
