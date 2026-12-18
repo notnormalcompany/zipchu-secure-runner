@@ -39,11 +39,15 @@ context.on('dialog',async d=>{
  await d.dismiss().catch(()=>{});
 });
 const driver=createFinancialDriver({current:()=>page,dialog:()=>null,waitForImages:async()=>{},budget:25000});
+function atLogin(){
+ const u=new URL(page.url());
+ return u.origin===origin&&u.pathname===new URL(entry).pathname&&u.searchParams.get('menuFg')==='02';
+}
 const waiting={status:'waiting',reason:'unsupported_screen',pinAttempted:false};
 async function login(c){
  if(attempted||submitted||!c.name||!/^\d{13}$/.test(c.residentNumber))return waiting;
  if(!loginStarted){
-  if(phase!=='credentials'||page.url()!==entry||!/^[가-힣]{2,20}$/.test(config.fatherName))return waiting;
+  if(phase!=='credentials'||!atLogin()||!/^[가-힣]{2,20}$/.test(config.fatherName))return waiting;
   loginStarted=true;
   phase='identity';
   const form=page.locator('form#PtFrrpForm');
@@ -55,7 +59,7 @@ async function login(c){
   await form.locator('#addInfoCd').selectOption({label:'부 성명'});
   await form.locator('#addNm').fill(config.fatherName);
   config.fatherName='';
-  if(page.url()!==entry||!await form.locator('#useAgreement').isChecked()||
+  if(!atLogin()||!await form.locator('#useAgreement').isChecked()||
     !await form.locator('#rrn2').evaluate(e=>e.value.length===7))return waiting;
   identity={name:c.name,birth:('1256'.includes(c.residentNumber[6])?'19':'20')+c.residentNumber.slice(0,6)};
   phase='provider';
@@ -110,10 +114,23 @@ const server=createServer(async(req,res)=>{
  }catch{phase='failed';res.end(JSON.stringify(req.url==='/secret'?{...waiting,status:'blocked',reason:'outcome_unknown'}:{phase,submitted}));}
  finally{busy=false;}
 });
-page.setDefaultTimeout(4000);
+page.setDefaultTimeout(6500);
+let status=0;
+const loginForm=page.locator('#PtFrrpForm #finCertSearch');
+async function openForm(){
+ const r=await page.goto(entry,{waitUntil:'domcontentloaded',timeout:35000});
+ status=r?.status()??0;
+ if(status!==200||!atLogin())return false;
+ await loginForm.waitFor({state:'visible',timeout:25000});
+ return await loginForm.count()===1&&await page.locator('#PtFrrpForm #rrn2[type=password]').count()===1;
+}
 try{
- await page.goto(entry,{waitUntil:'domcontentloaded',timeout:40000});
- await page.locator('#PtFrrpForm #finCertSearch').waitFor();
+ const ok=await openForm();
+ if(!ok)throw Error('form');
  phase='credentials';
  server.listen(Number(process.env.PORT),'127.0.0.1',()=>writeFile(dir+'/ready.json','{"ready":true}'));
-}catch{await writeFile(dir+'/ready.json','{"ready":false}');}
+}catch(error){
+ const code=String(error?.message).match(/net::ERR_[A-Z_]+/)?.[0]||'form';
+ await writeFile(dir+'/ready.json',JSON.stringify({ready:false,status,code,expected:atLogin(),button:await loginForm.count().catch(()=>0),
+   notice:alertKind,inputs:await page.locator('#PtFrrpForm input').count().catch(()=>0)}));
+}

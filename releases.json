@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:bff30bb7e0b6dd2800d271b52c7bee0d0bd333db23d2e1cdae04cea3e504faf8",
+  "release": "ec7eb62cf07e",
+  "publishedAt": "2026-12-18T04:07:03.554Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/ec7eb62cf07e",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "대법원 공개 신청서 로딩 대기 및 입력 전 연결 상태 확인"
+ },
+ {
   "digest": "sha256:d5ce6dd3a7676b8bad1d158815ce6b9106f937a9a8d9289b6c21fc734bf3afe0",
   "release": "6c6ca5d9df8c",
   "publishedAt": "2026-12-18T03:57:54.885Z",
