@@ -73,13 +73,50 @@ async function memberInput(el,key,frame,p){
 }
 // Bind each birth date and relationship to the name row actually filled.
 async function memberRow(el,key){
- const row=el.locator('xpath=ancestor::*[self::tr or self::fieldset or @role="group"][1]');
- if(!await row.count())return null;
- const prefix=key.replace(/(Name|Birth)$/,'');
- const names=row.locator('input:visible');
- const name=fill[prefix+'Name'];
- if(key.endsWith('Birth')&&(!name||await names.evaluateAll((inputs,name)=>inputs.filter(i=>i.value===name).length,name)!==1))return null;
- return row;
+ const name=fill[key.replace(/(Name|Birth)$/,'')+'Name'];
+ if(!name)return null;
+ // LH uses both tables and cards. The name and the split ID can be in
+ // different rows. Never extend the search across another person's name.
+ const depth=await el.evaluate((e,name)=>{
+  const label=n=>[n.title,n.placeholder,n.getAttribute('aria-label'),...Array.from(n.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
+  for(let a=e.parentElement,i=1;a&&a!==document.body&&i<=12;a=a.parentElement,i++){
+   const inputs=[...a.querySelectorAll('input:not([type=hidden])')].filter(n=>n.getClientRects().length);
+   const names=inputs.filter(n=>/성명|이름/.test(label(n))||n.value===name);
+   if(names.length>1||inputs.length>5)return 0;
+   if(names.length!==1||names[0].value!==name)continue;
+   if(/배우자정보|신청자인적사항|신청인인적사항/.test(a.innerText.replace(/\s/g,'')))return 0;
+   if(inputs.some(n=>n!==names[0]&&(/생년월일|주민(등록)?번호/.test(label(n))||n.maxLength===6&&/주민(등록)?번호/.test(a.innerText.replace(/\s/g,'')))))return i;
+  }
+  return 0;
+ },name);
+ return depth?el.locator('xpath='+Array(depth).fill('..').join('/')):null;
+}
+async function fillMemberBirth(row,key){
+ const birth=key.slice(0,-4)+'Birth';
+ if(!fill[birth]||memberFilled.has(birth))return;
+ const candidates=[];
+ for(const input of await row.locator('input:visible:enabled:not([readonly]):not([type=password])').all()){
+  const format=await input.evaluate(e=>{
+   if(e.value||!['text','tel','number','date'].includes(e.type))return null;
+   const label=[e.title,e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
+   if(/뒷|뒤|후단|후반|성명|이름|전화|주소|연락처|대리인|비밀번호/.test(label))return null;
+   if(/생년월일/.test(label)&&!/주민/.test(label))return e.type==='date'?'date':e.maxLength===6?'short':'full';
+   const next=e.nextElementSibling;
+   const pair=next?.matches('input')&&next.maxLength===7;
+   if(e.maxLength===6&&(/주민(등록)?번호/.test(label)||pair||/주민(등록)?번호/.test((e.parentElement?.parentElement?.innerText||'').replace(/\s/g,''))))return 'front';
+   return null;
+  });
+  if(format)candidates.push({input,format});
+ }
+ if(candidates.length!==1)return;
+ const {input,format}=candidates[0],v=fill[birth];
+ if(!/^\d{8}$/.test(v))return;
+ const value=format==='full'?v:format==='date'?v.slice(0,4)+'-'+v.slice(4,6)+'-'+v.slice(6):v.slice(2);
+ if(format==='front')needsMemberNumber=true;
+ await input.fill(value,{timeout:3000});
+ if((await input.inputValue()).replace(/\D/g,'')!==value.replace(/\D/g,''))return;
+ memberFilled.add(birth);
+ return true;
 }
 async function fillMemberRelation(row,key){
  const answer=String(config.applicant?.[key.slice(0,-4)]||'');
@@ -378,7 +415,7 @@ const menuGuide='2. 현재 화면의 lists에 있는 신청 메뉴를 open_list�
 const lhRules=()=>config.site.site!=='lh'||config.mode==='practice'?'':[
  'LH 일반공급의 청약통장 순위가 계획과 공급명에 모두 미지정(해당없음)이고 실제 순위 선택란이 있으면 화면의 해당 공고·지역에 적용되는 순위 안내와 저장된 답을 대조해 판단한다. 명시된 순위는 바꾸지 않는다. 가입기간, 납입 회차, 세대주 등 적용 조건을 모두 확인한다. 1순위 요건이 하나라도 명백히 불충족하고 2순위 요건을 충족할 때만 2순위를 고른다. 정보 부족은 불충족이 아니다. 판단 불가 시 need_user.',
  '순위 선택 동작에 rankRule(근거가 된 화면 문구 원문 6자 이상), rankFact(대조한 신청자 답 키), why(판단 이유)를 포함한다. 선택한 순위: '+(selectedRank||'없음'),
- memberKeys.length?'등본과 신청서 안내를 대조해 신청 대상 세대원만 입력한다. memberN은 동일세대의 본인 외 한 명이다. 이미 등록된 사람을 중복 추가하지 않는다. 세대원 행을 한 명씩 추가하고 type의 fill로 memberNName(성명), memberNBirth(생년월일 또는 주민번호 앞 6자리)를 사용한다. 실제 값은 직접 쓰지 않는다. 세대주와의 관계를 신청자와의 관계로 바꾸지 않는다. 관계가 미확인이면 추정 금지. 뒷자리·관계가 없어도 가능한 세대원 필드를 먼저 입력하고, 중간 확인에서 누락된 항목만 보고한다. 실신청은 필수 항목 미확인 시 need_user.':'',
+ memberKeys.length?'등본과 신청서 안내를 대조해 신청 대상 세대원만 입력한다. memberN은 동일세대의 본인 외 한 명이다. 이미 등록된 사람을 중복 추가하지 않는다. 신청자와의 관계는 직접 선택하지 않는다. 관계 선택란이 먼저 보여도 성명을 먼저 입력하면 실행기가 확인된 관계와 생년월일을 같은 사람에게 채운다. 세대원 행을 한 명씩 추가하고 type의 fill로 memberNName(성명), memberNBirth(생년월일 또는 주민번호 앞 6자리)를 사용한다. 실제 값은 직접 쓰지 않는다. 세대주와의 관계를 신청자와의 관계로 바꾸지 않는다. 관계가 미확인이면 추정 금지. 뒷자리·관계가 없어도 가능한 세대원 필드를 먼저 입력하고, 중간 확인에서 누락된 항목만 보고한다. 실신청은 필수 항목 미확인 시 need_user.':'',
  '세대원 추가란만으로 필수를 추정하지 않는다. 공고와 안내, 기존 등록 행, 검증 문구로 입력 대상과 누락 여부를 확인한다. 모르는 정보는 만들지 않는다. 단순 안내는 읽고 닫는다. 입력내용 확인은 중간 검토이며 최종 제출 버튼과 구별한다.',
  config.mode==='dry'?'검증 중에는 미확인 추가 세대원 정보를 비워 두고 중간 검토로 이동할 수 있다. 허위 확인은 금지한다. 차단 시 실제 오류 문구에서 개인정보를 빼고 reason으로 보고한다.':'실신청에서 필요한 세대원 정보가 빠졌거나 입력 대상이 불분명하면 제출하지 말고 need_user로 필요한 항목을 알린다.'
 ].join('\n');
@@ -809,7 +846,14 @@ async function decide(p,info,allowSubmit,practice){
    const r=await press(el,action);
    if(inputCheck&&r==='dialog')reviewDialog=dialog;
    if(r==='failed'){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패',page:info()};}if(r==='dialog')return {state:'progress',message:'안내 창이 떴어요',page:info()};}
-  else if(action==='select')await el.selectOption({label:String(decision.option||'')},{timeout:5000});
+  else if(action==='select'){
+   if(config.site.site==='lh'&&memberKeys.length&&await el.evaluate(s=>{
+    const labels=[s.title,s.getAttribute('aria-label'),...Array.from(s.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
+    const options=Array.from(s.options||[],o=>o.text.trim());
+    return /신청(인|자)(와|과)의?관계/.test(labels)||options.includes('부')&&options.includes('모');
+   }))return {state:'progress',message:'신청자와의 관계는 성명 입력 후 확인된 관계만 자동으로 선택합니다. 성명부터 입력하세요.',page:info()};
+   await el.selectOption({label:String(decision.option||'')},{timeout:5000});
+  }
   else if(action==='type'){
    const key=decision.fill===undefined?null:String(decision.fill);
    if(key!==null&&!Object.hasOwn(fill,key))return {state:'progress',message:'입력할 값이 없어요',page:info()};
@@ -832,7 +876,10 @@ async function decide(p,info,allowSubmit,practice){
     memberFilled.add(key);
     if(key.endsWith('Name')){
      const row=await memberRow(el,key);
-     if(row)await fillMemberRelation(row,key);
+     if(row){
+      await fillMemberRelation(row,key);
+      if(await fillMemberBirth(row,key))return {state:'progress',message:'세대원 성명 입력 확인 · 세대원 생년월일 입력 확인',page:info()};
+     }
     }
     return {state:'progress',message:key.endsWith('Name')?'세대원 성명 입력 확인':'세대원 생년월일 입력 확인',page:info()};
    }

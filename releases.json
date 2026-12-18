@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:6fdc06d6a035f1eab05c0cc73b15bf7da33bcf1621b3d3722aa43012483cf962",
+  "release": "31b3c32fb1ad",
+  "publishedAt": "2026-12-18T05:57:42.178Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/31b3c32fb1ad",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 세대원별 성명과 생년월일 자동 연결, 미확정 관계 선택 차단"
+ },
+ {
   "digest": "sha256:5e98f101b680106e109c32f545176ab8093a538928a10ccb8878559a7be7d25e",
   "release": "37bafb123316",
   "publishedAt": "2026-12-18T05:41:58.242Z",
