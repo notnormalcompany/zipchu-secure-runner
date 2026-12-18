@@ -28,7 +28,7 @@ const context=await chromium.launchPersistentContext(path,{headless:true,locale:
 await context.addCookies((await loadSessionCookies(path)).filter(c=>/(^|\.)yeskey\.or\.kr$/.test(c.domain)));
 await context.route('**/*',route=>{
  const u=new URL(route.request().url());
- return u.origin===origin||u.protocol==='https:'&&u.hostname.endsWith('.yeskey.or.kr')?route.continue():route.abort();
+ return u.origin===origin||u.origin==='https://sso.anyid.go.kr'||u.protocol==='https:'&&u.hostname.endsWith('.yeskey.or.kr')?route.continue():route.abort();
 });
 const page=context.pages()[0];
 let phase='opening',submitted=false,alertKind=null,loginStarted=false,attempted=false,identity=null;
@@ -118,9 +118,18 @@ page.setDefaultTimeout(6500);
 let status=0;
 const loginForm=page.locator('#PtFrrpForm #finCertSearch');
 async function openForm(){
- const r=await page.goto(entry,{waitUntil:'domcontentloaded',timeout:35000});
+ const r=await page.goto(origin+'/index.jsp',{waitUntil:'domcontentloaded',timeout:35000});
  status=r?.status()??0;
- if(status!==200||!atLogin())return false;
+ if(status!==200||new URL(page.url()).origin!==origin)return false;
+ const family=page.locator('a:visible').filter({hasText:/^\s*가족관계\s*증명서\s*$/});
+ await family.first().waitFor({timeout:12000});
+ if(await family.count()!==1)return false;
+ await family.click({timeout:10000});
+ await page.waitForURL(u=>u.origin===origin&&u.pathname===new URL(entry).pathname,{waitUntil:'domcontentloaded',timeout:20000});
+ // The first document immediately hands off to Any-ID and back.
+ // Require a stable final form before granting a credential use.
+ await sleep(7000);
+ if(!atLogin())return false;
  await loginForm.waitFor({state:'visible',timeout:25000});
  return await loginForm.count()===1&&await page.locator('#PtFrrpForm #rrn2[type=password]').count()===1;
 }
