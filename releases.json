@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:d5ce6dd3a7676b8bad1d158815ce6b9106f937a9a8d9289b6c21fc734bf3afe0",
+  "release": "6c6ca5d9df8c",
+  "publishedAt": "2026-12-18T03:57:54.885Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/6c6ca5d9df8c",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "본인 요청에 한해 대법원 가족관계증명서 일반·전부 비공개·직접 인쇄 전용 세션 분리, LH 세대원 번호 누락 방지"
+ },
+ {
   "digest": "sha256:844187d980bbec6756cf7c5fa6ce7409787045d5c59ded760a38de5ec56ecd04",
   "release": "e05cfa2708b7",
   "publishedAt": "2026-12-17T12:37:36.948Z",

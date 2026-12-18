@@ -22,6 +22,8 @@ const need=(name:string)=>{const v=process.env[name];if(!v)throw new Error(name+
 await rm(out,{recursive:true,force:true});
 await mkdir(out+'programs/domain',{recursive:true});await mkdir(out+'programs/cloud',{recursive:true});
 const files:Record<string,string>={
+ 'program-court.mjs':await readFile(new URL('../court.mjs',import.meta.url),'utf8'),
+ 'court-form.mjs':await readFile(new URL('../court-form.mjs',import.meta.url),'utf8'),
  'program-auth.mjs':authBrowserProgram,'program-apply.mjs':applicationProgram,'program-qualification.mjs':qualificationProgram,
  'financial-driver.mjs':financialAuthDriver,'login-agent.mjs':loginAgent,'qualification-reader.mjs':qualificationReader,'registry-reader.mjs':registryReader,
 };
@@ -39,7 +41,7 @@ const runner={
  wipAudience:need('WIP_AUDIENCE'),
  publicKeyPem:(await readFile(need('PUBLIC_KEY_PEM_FILE'),'utf8')).trim(),
  agentHosts:runnerAgentHosts,
- hosts:{auth:runnerHosts.auth,qualification:runnerHosts.qualification,apply},
+ hosts:{court:runnerHosts.court,auth:runnerHosts.auth,qualification:runnerHosts.qualification,apply},
 };
 await writeFile(out+'runner.json',JSON.stringify(runner,null,1));
 const digest=createHash('sha256');

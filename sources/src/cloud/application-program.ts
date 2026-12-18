@@ -41,9 +41,18 @@ const redactMembers=value=>{
 };
 const memberFilled=new Set();
 let memberForm=false,needsMemberNumber=false;
-const memberBlock=()=>config.mode==='live'&&memberForm&&Number(config.applicant?.['세대원 수(본인 포함)'])>1&&
- (needsMemberNumber||memberKeys.length===0||Object.entries(config.applicant||{}).some(([k,v])=>/^member\d+$/.test(k)&&String(v).includes('미확인'))||memberKeys.some(k=>k.endsWith('Name')&&!memberFilled.has(k)));
-const memberStop=()=>({state:'needs_user',message:'신청서에 필요한 세대원과 입력 내용을 확인해 주세요.'});
+const memberBlock=()=>{
+ if(config.mode!=='live'||!memberForm)return false;
+ if(needsMemberNumber)return true;
+ const size=Number(config.applicant?.['세대원 수(본인 포함)']);
+ if(!Number.isInteger(size)||size<1)return true;
+ const relationships=Object.entries(config.applicant||{}).filter(([k])=>/^member\d+$/.test(k));
+ if(config.applicant?.['혼인']==='기혼'&&!relationships.some(([,v])=>String(v).includes('신청자와의 관계 배우자')))return true;
+ return relationships.length!==size-1||relationships.some(([key,v])=>String(v).includes('미확인')||!memberFilled.has(key+'Name'));
+};
+const memberStop=()=>({state:'needs_user',message:needsMemberNumber?
+ 'LH 신청서에 세대원 주민등록번호 입력란이 있어요. 아직 제출하지 않았어요. 집츄 채팅에 번호를 보내지 말고 LH청약플러스에서 직접 신청해 주세요.':
+ '세대원 범위와 신청자와의 관계를 확인해 주세요. 배우자가 다른 등본에 있으면 배우자 세대도 확인해야 해요.'});
 async function memberInput(el,key,frame,p){
  if(config.site.site!=='lh'||frame!==p.mainFrame()||new URL(frame.url()).origin!=='https://apply.lh.or.kr'||!/^\/lhapply\/apply\/(silh|rtho)\//.test(new URL(frame.url()).pathname))return null;
  return el.evaluate((e,kind)=>{
@@ -237,6 +246,16 @@ async function observe(p){
    const visible=e=>!!e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';
    const mask=s=>(s||'').replace(/\d{6}\s*-?\s*[1-8]\d{6}/g,'######-#######').replace(/01[016789][\s-]?\d{3,4}[\s-]?\d{4}/g,'010-****-****').replace(/\s+/g,' ').trim();
    const labelOf=e=>((e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]'))||e.closest('label'))?.innerText||e.getAttribute('aria-label')||e.title||e.placeholder||e.name||'';
+   // Inspect labels only, including rows outside the observation window.
+   // Never read a protected value or give a protected input a model ref.
+   const memberNumber=fi===0&&location.origin==='https://apply.lh.or.kr'&&/^\/lhapply\/apply\/(silh|rtho)\//.test(location.pathname)&&
+    [...document.querySelectorAll('input:not([type=hidden])')].some(e=>{
+     if(!visible(e)||e.disabled||e.readOnly)return false;
+     const label=labelOf(e).replace(/\s/g,'');
+     const group=e.closest('tr,fieldset,[role=group]');
+     const context=label+' '+(group?.querySelector('legend,th')?.innerText||'').replace(/\s/g,'');
+     return /세대원|가구원|세대구성원/.test(context)&&/주민(등록)?번호/.test(context)&&!/신청자본인|신청인본인/.test(context);
+    });
    const items=[];let n=start;
    // An open layer popup (유의사항, 동의 등) covers the page: read only inside
    // it, so its controls are not lost past the element cap and covered page
@@ -260,7 +279,7 @@ async function observe(p){
    }
    for(const e of controls){
     if(items.length>=(scope.querySelector('form')?180:100))break;
-    if(e.tagName==='INPUT'&&['hidden','password'].includes(e.type))continue;
+    if(e.tagName==='INPUT'&&(['hidden','password'].includes(e.type)||/주민(등록)?번호.*(뒷자리|뒤자리|후단|후반|뒤7)/.test(labelOf(e).replace(/\s/g,''))))continue;
     const kind=e.tagName.toLowerCase()+(e.tagName==='INPUT'?':'+e.type:'');
     let text=e.tagName==='SELECT'?labelOf(e):e.tagName==='INPUT'||e.tagName==='TEXTAREA'?labelOf(e):(e.innerText||e.getAttribute('aria-label')||e.title||e.querySelector('img')?.alt||'');
     text=mask(text).slice(0,60);
@@ -290,9 +309,10 @@ async function observe(p){
     e.setAttribute('data-zipchu-ref',String(n));items.push(item);
    }
    const view=layer?'':[...document.querySelectorAll('h1,h2,h3,h4,th,legend,dt')].filter(e=>visible(e)&&inView(e)&&!e.closest(secure)).map(e=>mask(e.innerText).slice(0,60)).filter(Boolean).join(' ').slice(0,550);
-   return {items,host:location.hostname,path:location.pathname,title:document.title,text:(layer?'[열린 팝업] ':view?'[현재 화면] '+view+' ':'')+mask((layer?scope:document.body)?.innerText||'').slice(0,2500)};
+   return {items,memberNumber,host:location.hostname,path:location.pathname,title:document.title,text:(layer?'[열린 팝업] ':view?'[현재 화면] '+view+' ':'')+mask((layer?scope:document.body)?.innerText||'').slice(0,2500)};
   },{fi,start:elements.length?elements.at(-1).ref:0,secure}).catch(()=>null);
   if(!got)continue;
+  if(config.site.site==='lh'&&got.memberNumber){memberForm=true;needsMemberNumber=true;}
   if(config.site.site==='lh'&&got.items.some(t=>/^[12]순위$/.test(t.text.replace(/\s/g,'')))){
    const body=mask(await f.locator('body').innerText({timeout:3000}).catch(()=>''));
    const at=body.search(/(?:청약통장|입주자저축|순위\s*안내)/);
@@ -613,10 +633,13 @@ async function decide(p,info,allowSubmit,practice){
  if(config.site.site==='lh'){
   obs.elements=obs.elements.filter(t=>!/(?:SMS|문자(?:메시지)?)(?:.*)(?:수신|동의)|(?:선택|마케팅|광고).*동의|동의.*\(선택\)/i.test(t.text.replace(/\s/g,'')));
  }
- if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))needsMemberNumber=true;
+
  const menus=d?[]:await applicationLists(p);
  if(!d&&!practice)describeFields(obs);
- if(config.site.site==='lh'&&obs.elements.some(t=>/세대원|세대구성원|가구원/.test([t.section,t.text,t.row].join(' '))&&/성명|이름|주민등록번호|생년월일|추가/.test([t.section,t.text,t.row].join(' '))))memberForm=true;
+ if(config.site.site==='lh'&&(obs.texts.some(f=>/세대원\s*(추가|정보)|세대구성원\s*입력/.test(f.text))||obs.elements.some(t=>/세대원|세대구성원|가구원/.test([t.section,t.text,t.row].join(' '))&&/성명|이름|주민등록번호|생년월일|추가/.test([t.section,t.text,t.row].join(' ')))))memberForm=true;
+ // Some forms label the field only as 주민등록번호 under a separate heading.
+ if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))needsMemberNumber=true;
+ if(config.mode==='live'&&needsMemberNumber&&!submitClicked)return memberStop();
  let decision;
  if(practice?.action==='housing'&&shHousingPage(p)&&!shSelectionRoot&&!dialog){
   const links=obs.elements.filter(t=>housingLink(t.text)&&obs.frames[t.frame]===p.mainFrame());

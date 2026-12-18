@@ -107,12 +107,23 @@ export function submitTokens(plan:ApplicationPlan){
  const name=plan.noticeName.replace(/\([^)]*\)|\[[^\]]*\]/g,' ').split(/\s+/).filter(w=>w.length>=2).slice(0,2);
  // 임대 주택형은 집츄가 붙인 단지·모집 대상 이름까지 담겨 있어(휘경 16형(청년)) 형 번호만 본다.
  const unit=!plan.unitType?null:plan.site==='applyhome'?plan.unitType.replace(/^0+/,''):plan.unitType.match(/(\d+(?:\.\d+)?[A-Za-z]?)\s*(?:형|㎡|m2)/)?.[1]??null;
- return [...name,...(unit?[unit]:[])].map(t=>t.replace(/\s/g,''));
+ const route=plan.startUrl?.includes('?se=06&')?plan.supply.split(' '):[];
+ return [...name,...route,...(unit?[unit]:[])].map(t=>t.replace(/\s/g,''));
 }
 export function pageMatchesPlan(text:string,plan:ApplicationPlan){
  if(plan.site==='lh')return lhMismatch(text,plan)===null;
  const flat=text.replace(/\s/g,'');
  return submitTokens(plan).every(t=>flat.includes(t));
+}
+
+export function resupplyConfirmationMatches(plan:ApplicationPlan,text?:string){
+ if(!text || !plan.unitType || !pageMatchesPlan(text,plan))return false;
+ const flat=text.replace(/\s/g,'');
+ const units=flat.match(/\d{2,3}\.\d{4}[A-Za-z0-9-]*/g)??[];
+ const types=flat.match(/신혼부부|생애최초|다자녀|노부모부양|기관추천/g)??[];
+ return units.length>0 && units.every(u=>u.replace(/^0+/,'')===plan.unitType!.replace(/^0+/,''))
+  && (plan.supply==='일반공급' ? !flat.includes('특별공급') && !types.length :
+   !flat.includes('일반공급') && types.length>0 && types.every(t=>plan.supply.startsWith(t)));
 }
 
 export type SiteGuide={site:ApplicationSite;name:string;start:string;practiceStart?:string;hosts:string[];writable:RegExp[];hours:string;guide:string};
@@ -128,7 +139,8 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '2. 계획에 startUrl이 있으면 로그인 후 메뉴를 고르지 말고 goto startUrl로 바로 간다(무순위·임의공급·재공급은 종류마다 신청 화면이 다르다). 없으면 메뉴 청약신청 > APT(또는 무순위/잔여세대, 오피스텔·도시형·민간임대) > 청약신청으로 간다. 연습 모드는 청약연습 > 공고단지 청약연습이다.',
    '2-1. 화면의 신청 구분(특별공급/1순위/2순위/무순위/임의공급, 해당지역/기타지역)이 계획의 supply·rank·residence와 다르면 진행하지 말고 need_user로 무엇이 다른지 적는다. 신청 가능한 주택이 없다는 안내도 need_user.',
    '3. 목록에서 공고명이 계획의 noticeName과 같은 주택을 고른다. 다르면 고르지 않는다.',
-   '4. 공급유형을 계획의 supply로 고른다(특별공급이면 해당 유형, 일반공급이면 1순위/2순위와 해당지역/기타지역).',
+   '재공급(se=06)은 일반공급도 순위나 해당·기타지역을 고르지 않는다. 특별공급은 계획에 적힌 세부 유형과 주택형만 선택한다. 확인할 수 없는 자격은 추정하지 않고 need_user로 중단한다.',
+   '4. 공급유형을 계획의 supply로 고른다(특별공급이면 해당 유형, 일반공급에 순위가 있으면 1순위/2순위와 해당지역/기타지역).',
    '5. 개인정보 수집·이용, 유의사항 동의 체크를 한다. 신청자 정보(주소·연락처)는 이미 채워진 값을 그대로 두고, 비어 있으면 fill 키로 채운다.',
    '6. 주택형은 계획의 unitType과 같은 것을 고른다. 청약자격 확인(장기복무군인·거주지·전입일·주택소유·당첨이력·청약통장) 질문은 신청자 답대로 고른다.',
    '7. 최종 확인 화면에서 내용이 계획과 같으면 submit 액션으로 제출 버튼을 지정한다(직접 click 금지).',
@@ -156,6 +168,7 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '1. 첫 화면이 로그인 화면이다. 금융인증서 로그인 탭·주민번호·비밀번호는 다른 프로그램이 처리하니 wait 한다.',
    '2. 로그인 후 goto https://www.i-sh.co.kr/app/index.do 로 가서, 공고의 유형(국민임대·행복주택·장기전세·매입임대·분양 등) 아래의 "인터넷 청약"(appUser_list.do) 목록으로 들어간다. 연습 모드일 때만 같은 유형의 "청약연습하기"(appExerciseUser_list.do)를 쓴다.',
    '3. 목록에서 계획의 noticeName과 같은 공고를 고르고 신청을 시작한다. 목록에 없으면(접수기간 아님) need_user.',
+   '재공급(se=06)은 일반공급도 순위나 해당·기타지역을 고르지 않는다. 특별공급은 계획에 적힌 세부 유형과 주택형만 선택한다. 확인할 수 없는 자격은 추정하지 않고 need_user로 중단한다.',
    '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청 계층이다. 신청서 작성 항목(주소·연락처·소득·자산·배점)은 신청자 답과 fill 키로 채운다(소득·자산은 해당 여부만). 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호, 거기에 없는 항목이면 need_user.',
    '5. 주택형을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',
    '6. 최종 확인에서 submit 액션. 전자서명은 다른 프로그램이 처리한다. 접수번호가 보이면 done. 신청 내역: https://www.i-sh.co.kr/app/lay2/program/S48T8132C8133/m_49/appNoti/appNotiUser_myInsList.do',
@@ -167,6 +180,7 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '1. 첫 화면이 GH 주택청약센터 금융인증서 로그인 화면이다. 주민번호·비밀번호는 다른 프로그램이 처리하니 wait 한다. 정부 통합인증(Any-ID)은 쓰지 않는다.',
    '2. 로그인 후 매입임대는 goto https://apply.gh.or.kr/sb/sr/sr7280/selectPrchsAply.do , 그 밖의 임대는 goto https://apply.gh.or.kr/sb/sr/sr7270/selectSbscAplyHouse.do (임대주택 청약신청). 연습 모드일 때만 청약연습 https://apply.gh.or.kr/sb/sr/sr7230/selectSbscPrctHouse.do 을 쓴다.',
    '3. 계획의 noticeName과 같은 공고를 고르고 신청을 시작한다. 목록에 없으면(접수기간 아님) need_user.',
+   '재공급(se=06)은 일반공급도 순위나 해당·기타지역을 고르지 않는다. 특별공급은 계획에 적힌 세부 유형과 주택형만 선택한다. 확인할 수 없는 자격은 추정하지 않고 need_user로 중단한다.',
    '4. 공급유형·순위를 계획대로 고르고 동의 항목에 체크한다. 임대는 supply 끝의 모집 대상(청년·신혼부부·일반 등)이 신청 계층이다. 신청서 작성 항목(주소·연락처·소득·자산·배점)은 신청자 답과 fill 키로 채운다(소득·자산은 해당 여부만). 금액을 직접 쓰라거나, 세대원(본인 외) 이름·주민번호, 거기에 없는 항목이면 need_user.',
    '5. 주택형을 계획의 unitType으로 고른다. 임대는 계획의 notes에 적힌 단지·주택형을 1지망으로 고르고 2지망 이하는 비워 둔다(필수면 need_user).',
    '6. 최종 확인에서 submit 액션. 전자서명은 다른 프로그램이 처리한다. 접수번호가 보이면 done.',

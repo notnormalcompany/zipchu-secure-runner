@@ -133,6 +133,7 @@ function startProxy(list){
 
 // ---------- sessions ----------
 const kinds={
+ court:{program:'program-court.mjs',maxMs:10*60_000,hosts:build.hosts.court},
  auth:{program:'program-auth.mjs',maxMs:15*60_000,hosts:build.hosts.auth},
  apply:{program:'program-apply.mjs',maxMs:40*60_000,hosts:build.hosts.apply},
  qualification:{program:'program-qualification.mjs',maxMs:5*60_000,hosts:build.hosts.qualification},
@@ -140,8 +141,8 @@ const kinds={
 const sessions=new Map();
 const slots=new Set(Array.from({length:16},(_,i)=>i+1));
 const outputs=new Set(['ready.json','result.json','status.json','result.enc','qualification.enc']);
-const calls={auth:['control','inspect'],apply:['step','view','practice','close'],qualification:[]};
-const secretPaths={auth:'/automation',apply:'/secret'};
+const calls={court:['step'],auth:['control','inspect'],apply:['step','view','practice','close'],qualification:[]};
+const secretPaths={court:'/secret',auth:'/automation',apply:'/secret'};
 
 // The browser agent sees masked screenshots; it may only call the baked model host.
 function checkAgents(value,depth=0){
