@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:5e98f101b680106e109c32f545176ab8093a538928a10ccb8878559a7be7d25e",
+  "release": "37bafb123316",
+  "publishedAt": "2026-12-18T05:41:58.242Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/37bafb123316",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "정부24 상세 관계 발급 용도 입력 대기 및 표시 항목별 마스킹 검증"
+ },
+ {
   "digest": "sha256:04682f7bc7f1d75f55351836706eb68ee9716e188b02cb99fcfaafa72f5aeead",
   "release": "ff83bbd90924",
   "publishedAt": "2026-12-18T05:33:40.329Z",

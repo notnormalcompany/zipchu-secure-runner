@@ -301,39 +301,47 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
  // A separate member opt-in requests explicit relationships, never ID suffixes
  // or past addresses. Do not let the general agent retry this request.
  async function memberPurpose(){
-  await chooseField('otherPurpose',page);
-  const purpose='공공주택 청약 신청을 위한 세대주와의 관계 확인';
-  const edit=page.locator('input[type=text]:visible:not([readonly]):enabled,textarea:visible:enabled,input:not([type]):visible:enabled');
-  const matches=[];
-  for(const e of await edit.all()){
-   if(await e.evaluate(n=>{
-    if([...n.labels||[]].some(l=>/기타/.test(l.innerText)))return true;
-    for(let a=n.parentElement;a&&a!==document.body;a=a.parentElement){
-     const t=a.innerText.replace(/\s/g,'');
-     if(t.length>200)return false;
-     if(t.includes('기타내용입력'))return true;
-    }
-    return false;
-   }))matches.push(e);
-  }
-  if(matches.length!==1)throw Error('purpose_field');
-  await matches[0].fill(purpose);
-  await matches[0].blur();
-  if(await matches[0].inputValue()!==purpose)throw Error('purpose_text');
-  const ok=await page.evaluate(()=>{
-   const checks=new Map();
-   for(const e of document.querySelectorAll('input[type=checkbox],input[type=radio]')){
-    const labels=[...e.labels||[]];
-    if(!e.getClientRects().length&&!labels.some(l=>l.getClientRects().length))continue;
-    for(const l of labels)checks.set(l.innerText.replace(/\s/g,''),e.checked);
-   }
-   const has=(re,value)=>[...checks].some(([k,v])=>re.test(k)&&v===value);
-   return has(/^선택발급$/,true)&&has(/^상세$/,true)&&has(/본인출력/,true)&&
-    has(/세대구성원정보/,true)&&has(/세대주와의관계/,true)&&
-    has(/주민등록번호뒷자리/,false)&&has(/과거.*주소/,false)&&
-    !has(/주민등록번호뒷자리|과거.*주소|전체발급/,true);
+  const checkOptions=()=>page.evaluate(()=>{
+   const controls=[...document.querySelectorAll('input[type=checkbox],input[type=radio]')];
+   const checks=controls.flatMap(e=>{
+    const l=e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]')||e.closest('label');
+    if(!e.getClientRects().length&&!l?.getClientRects().length)return [];
+    return [{label:(l?.innerText||e.nextSibling?.textContent||e.title||'').replace(/\s/g,''),on:e.checked}];
+   });
+   const flags={select:/^선택발급/,detail:/^상세/,delivery:/본인출력/,household:/세대구성원정보/,relation:/세대주와의관계/,suffix:/주민등록번호뒷자리/,history:/과거.*주소변동/};
+   return Object.entries(flags).filter(([key,re])=>{
+    const rows=checks.filter(c=>re.test(c.label));
+    const want=key!=='suffix'&&key!=='history';
+    return !rows.length||rows.some(c=>c.on!==want);
+   }).map(([key])=>key);
   });
-  if(!ok)throw Error('member_options');
+  const choices=await checkOptions();
+  if(choices.length){
+   for(const field of choices)step('option_missing_'+field);
+   throw Error('member_options');
+  }
+  step('member_checks');
+  await chooseField('otherPurpose',page);
+  step('purpose_selected');
+  const purpose='공공주택 청약';
+  const menus=page.locator('select:visible').filter({has:page.locator('option',{hasText:/부동산\s*업무용/})});
+  const input=menus.locator('xpath=following::*[self::input or self::textarea]').and(page.locator('input[type=text]:visible:enabled,input:not([type]):visible:enabled,textarea:visible:enabled,input[type=search]:visible:enabled')).first();
+  await input.waitFor({state:'visible',timeout:4000});
+  const valid=await input.evaluate(n=>{
+   if(n.readOnly||n.disabled||n.type==='password')return false;
+   if([...n.labels||[]].some(l=>/기타/.test(l.innerText)))return true;
+   for(let a=n.parentElement;a&&a!==document.body;a=a.parentElement){
+    const t=a.innerText.replace(/\s/g,'');
+    if(t.includes('기타내용입력')&&!t.includes('수령방법'))return true;
+   }
+   return false;
+  });
+  if(!valid)throw Error('purpose_field');
+  step('purpose_field');
+  await input.fill(purpose);
+  await input.blur();
+  if(await input.inputValue()!==purpose)throw Error('purpose_text');
+  if((await checkOptions()).length)throw Error('options_changed');
   step('member_options_verified');
  }
  async function mobileForm(){
@@ -397,7 +405,11 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
     target=context.pages().filter(x=>!x.isClosed()).at(-1);
     await settle(target,3000);
    }
-   if(place?.members&&!await looksLikeRegistry(target))throw Error('document_not_verified');
+   if(place?.members){
+    for(let i=0;i<12&&!await looksLikeRegistry(target);i++)await target.waitForTimeout(500);
+    if(!await looksLikeRegistry(target))throw Error('document_not_verified');
+    step('viewer_verified');
+   }
    const viewer=await capture(target);
    if(place?.members){
     const text=viewer.frames.map(f=>f.text).join('\n');
@@ -435,5 +447,5 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   return {title:mask(await p.title().catch(()=>'')).slice(0,80),frames};
  }
  async function close(){for(const p of context.pages())if(p!==context.pages()[0])await p.close().catch(()=>{});}
- return {allows,start,chooseField,signedIn,advance,close,expired,onLogin,where,phase:()=>phase,diagnostic:()=>place?.members?{steps:out.steps.map(s=>s.split(':')[0]),phase,options:out.steps.includes('member_options_verified')}:out,viewer:()=>viewerCapture,page:()=>page};
+ return {allows,start,chooseField,signedIn,advance,close,expired,onLogin,where,phase:()=>phase,diagnostic:()=>place?.members?{steps:out.steps.map(s=>/^error:(purpose_field|purpose_text|member_options|options_changed|member_form_incomplete|member_submit_failed|document_not_verified|document_mask|invalid_action)$/.test(s)?s:s.split(':')[0]),phase,options:out.steps.includes('member_options_verified')}:out,viewer:()=>viewerCapture,page:()=>page};
 }
