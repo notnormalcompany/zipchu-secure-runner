@@ -1,5 +1,5 @@
 {
- "release": "425953da1e3f",
+ "release": "fa0a79e663ea",
  "audience": "https://zipchu.com/secure-runner",
  "kmsKeyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
  "wipAudience": "//iam.googleapis.com/projects/900589487410/locations/global/workloadIdentityPools/secure-runner/providers/attestation",
@@ -8,11 +8,6 @@
   "aiplatform.googleapis.com"
  ],
  "hosts": {
-  "court": [
-   "efamily.scourt.go.kr",
-   "sso.anyid.go.kr",
-   "*.yeskey.or.kr"
-  ],
   "auth": [
    "www.applyhome.co.kr",
    "static.applyhome.co.kr",

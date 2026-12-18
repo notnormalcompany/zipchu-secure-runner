@@ -185,7 +185,10 @@ async function act(command){
  // Exact frame comparison protects randomized security keypad taps.
  const old=lastFrame.id;await capture();
  if(lastFrame.id!==old)return {...await capture(),conflict:'screen_changed'};
- if(command.action==='tap'){
+ if(command.action==='registryChoice'){
+  if(!registryActive()||registry.page()!==page)throw new Error('invalid_action');
+  await registry.chooseField(command.field);
+ }else if(command.action==='tap'){
   if(!Number.isFinite(command.x)||!Number.isFinite(command.y)||command.x<0||command.x>=390||command.y<0||command.y>=760)throw new Error('invalid_action');
   await page.mouse.click(command.x,command.y);
  }else if(command.action==='scroll'){

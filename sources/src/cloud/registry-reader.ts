@@ -287,6 +287,18 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   }
   step('sido_missing');
  }
+ // A native menu is drawn in the screenshot but remote pointer events go
+ // to the page underneath. Keep these explicit choices separate from apply().
+ async function chooseField(field){
+  if(phase!=='login'||!page||new URL(page.url()).origin!=='https://plus.gov.kr'||!await signedIn())throw new Error('invalid_action');
+  const form=(await page.locator('body').innerText()).replace(/\s/g,'');
+  if(!form.includes('주민등록상주소')||!form.includes('발급형태')||!form.includes('선택발급'))throw new Error('invalid_action');
+  if(field==='residence')return address();
+  if(field!=='otherPurpose')throw new Error('invalid_action');
+  const purpose=page.locator('select:visible').filter({has:page.locator('option',{hasText:/^\s*부동산\s*업무용\s*$/})});
+  if(await purpose.count()!==1)throw new Error('invalid_action');
+  await purpose.selectOption({label:'기타'},{timeout:2500});
+ }
  // After the login: fill the 발급 form and press 신청; the 전자서명 window
  // that follows is the fixed driver's (a separate credential use).
  async function apply(){
@@ -364,6 +376,6 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   return {title:mask(await p.title().catch(()=>'')).slice(0,80),frames};
  }
  async function close(){for(const p of context.pages())if(p!==context.pages()[0])await p.close().catch(()=>{});}
- return {allows,start,signedIn,advance,close,expired,onLogin,where,phase:()=>phase,diagnostic:()=>out,viewer:()=>viewerCapture,page:()=>page};
+ return {allows,start,chooseField,signedIn,advance,close,expired,onLogin,where,phase:()=>phase,diagnostic:()=>out,viewer:()=>viewerCapture,page:()=>page};
 }
 `;
