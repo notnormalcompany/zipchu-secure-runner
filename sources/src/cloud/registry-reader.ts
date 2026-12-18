@@ -28,7 +28,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    if(/image|font|css|javascript/.test(type))return;
    const body=await r.body().catch(()=>null);
    if(out.viewerFiles.length<15)out.viewerFiles.push((u.pathname.slice(0,60)+' '+type+' '+(body?body.length:'-')));
-   if(body&&!pdf&&body.length<3_000_000&&(type==='application/pdf'||body.subarray(0,5).toString()==='%PDF-'))pdf=body.toString('base64');
+   if(!place?.members&&body&&!pdf&&body.length<3_000_000&&(type==='application/pdf'||body.subarray(0,5).toString()==='%PDF-'))pdf=body.toString('base64');
   }catch{}
  });
  function allows(request){
@@ -94,7 +94,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
  // choices: 열람, 등본, 포함 for the household details, 미포함 for 주민등록번호
  // 뒷자리 and past addresses.
  async function fill(){
-  return page.evaluate(()=>{
+  return page.evaluate(detailed=>{
    const visible=e=>!!(e.getClientRects().length)&&getComputedStyle(e).visibility!=='hidden';
    const m=s=>String(s||'').replace(/\d/g,'#').replace(/\s+/g,' ').trim();
    const labelEl=e=>(e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]'))||e.closest('label');
@@ -111,7 +111,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
     let want=null;
     if(pick(/^열람$/))want=pick(/^열람$/);
     else if(pick(/^선택\s*발급$/)&&pick(/^전체\s*발급$/))want=pick(/^선택\s*발급$/);
-    else if(pick(/^일반$/)&&pick(/^상세$/))want=pick(/^일반$/);
+    else if(pick(/^일반$/)&&pick(/^상세$/))want=pick(detailed?/^상세$/:/^일반$/);
     else if(pick(/본인\s*출력/))want=pick(/본인\s*출력/);
     else if(pick(/^등본$/)&&pick(/^초본$/))want=pick(/^등본$/);
     else if(/주민\s*등록\s*번호|뒷\s*자리/.test(label+' '+texts.join(' ')))want=pick(/미\s*포함|미\s*표시|표시\s*안|비공개/);
@@ -134,7 +134,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    const submit=[...document.querySelectorAll('button,a,input[type=button],input[type=submit]')].filter(visible).filter(e=>/^(민원\s*)?신청\s*하기$|^민원\s*신청$|^신청$/.test(m(e.value||e.innerText))).at(-1);
    if(submit)submit.setAttribute('data-zipchu-registry','submit');
    return {steps,forms:forms.slice(0,30),buttons:[...new Set(buttons)].slice(0,40),submit:!!submit};
-  }).catch(()=>({steps:['fill_error'],forms:[],buttons:[],submit:false}));
+  },place?.members===true).catch(()=>({steps:['fill_error'],forms:[],buttons:[],submit:false}));
  }
  // The 열람 button on the result page (처리상태 완료 → 열람/문서출력).
  async function markViewer(p){
@@ -159,7 +159,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   const length=frames.reduce((n,f)=>n+f.text.length,0);
   const drawn=p.frames().some(f=>/ezpdf/i.test(f.url()));
   let image=null;
-  if(length<300||drawn){
+  if(!place?.members&&(length<300||drawn)){
    // A drawn document: a larger window, time to render, then one picture.
    if(drawn){await p.setViewportSize({width:1000,height:1400}).catch(()=>{});await p.waitForTimeout(5000);}
    const shot=await p.screenshot({type:'jpeg',quality:80,fullPage:true,timeout:20000}).catch(()=>null);
@@ -292,7 +292,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
  async function chooseField(field,target=page){
   // The mobile form can open in a separate tab without the desktop logout link.
   // Operate only on the visible government form tied to this exact frame.
-  if(phase!=='login'||!target||target!==context.pages().at(-1)||new URL(target.url()).origin!=='https://plus.gov.kr')throw new Error('invalid_action');
+  if(!['login','form'].includes(phase)||!target||target!==context.pages().at(-1)||new URL(target.url()).origin!=='https://plus.gov.kr')throw new Error('invalid_action');
   const forms=target.frames().filter(f=>f.url().startsWith('https://plus.gov.kr/'));
   for(const frame of forms){
    const form=await frame.evaluate(()=>document.body.innerText.replace(/[^가-힣]/g,'')).catch(()=>'');
@@ -307,12 +307,60 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   }
   throw new Error('invalid_action');
  }
+ // A separate member opt-in requests explicit relationships, never ID suffixes
+ // or past addresses. Do not let the general agent retry this request.
+ async function memberPurpose(){
+  await chooseField('otherPurpose',page);
+  const purpose='공공주택 청약 신청을 위한 세대주와의 관계 확인';
+  const edit=page.locator('input[type=text]:visible:not([readonly]):enabled,textarea:visible:enabled,input:not([type]):visible:enabled');
+  const matches=[];
+  for(const e of await edit.all()){
+   if(await e.evaluate(n=>{
+    if([...n.labels||[]].some(l=>/기타/.test(l.innerText)))return true;
+    for(let a=n.parentElement;a&&a!==document.body;a=a.parentElement){
+     const t=a.innerText.replace(/\s/g,'');
+     if(t.length>200)return false;
+     if(t.includes('기타내용입력'))return true;
+    }
+    return false;
+   }))matches.push(e);
+  }
+  if(matches.length!==1)throw Error('purpose_field');
+  await matches[0].fill(purpose);
+  await matches[0].blur();
+  if(await matches[0].inputValue()!==purpose)throw Error('purpose_text');
+  const ok=await page.evaluate(()=>{
+   const checks=new Map();
+   for(const e of document.querySelectorAll('input[type=checkbox],input[type=radio]')){
+    const labels=[...e.labels||[]];
+    if(!e.getClientRects().length&&!labels.some(l=>l.getClientRects().length))continue;
+    for(const l of labels)checks.set(l.innerText.replace(/\s/g,''),e.checked);
+   }
+   const has=(re,value)=>[...checks].some(([k,v])=>re.test(k)&&v===value);
+   return has(/^선택발급$/,true)&&has(/^상세$/,true)&&has(/본인출력/,true)&&
+    has(/세대구성원정보/,true)&&has(/세대주와의관계/,true)&&
+    has(/주민등록번호뒷자리/,false)&&has(/과거.*주소/,false)&&
+    !has(/주민등록번호뒷자리|과거.*주소|전체발급/,true);
+  });
+  if(!ok)throw Error('member_options');
+  step('member_options_verified');
+ }
+ async function mobileForm(){
+  const p=context.pages().at(-1);
+  if(!p||new URL(p.url()).origin!=='https://plus.gov.kr')return false;
+  const ready=await p.evaluate(()=>{
+   const t=document.body.innerText.replace(/[^가-힣]/g,'');
+   return ['주민등록표등본','주민등록상주소','발급형태','선택발급'].every(k=>t.includes(k));
+  }).catch(()=>false);
+  if(ready)page=p;
+  return ready;
+ }
  // After the login: fill the 발급 form and press 신청; the 전자서명 window
  // that follows is the fixed driver's (a separate credential use).
  async function apply(){
   phase='form';
   try{
-   await page.goto(formURL,{waitUntil:'domcontentloaded',timeout:30000}).catch(()=>{});
+   if(!await mobileForm())await page.goto(formURL,{waitUntil:'domcontentloaded',timeout:30000}).catch(()=>{});
    await settle(page,1500);
    step('form:'+new URL(page.url()).pathname);
    await address();
@@ -320,13 +368,19 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    for(const s of form.steps.slice(0,12))step(s);
    // Re-run: choices reveal more groups (선택 발급 → the items to show).
    await page.waitForTimeout(1000);const again=await fill();for(const s of again.steps.slice(0,10))step('2:'+s);
-   out.forms=again.forms;
+   if(place?.members){
+    await page.waitForTimeout(400);
+    await fill();
+    await memberPurpose();
+    if(!again.submit||!out.steps.includes('sigungu'))throw Error('member_form_incomplete');
+   }else out.forms=again.forms;
    if(!again.submit){step('submit_missing');out.formButtons=again.buttons;}
    else await page.locator('[data-zipchu-registry="submit"]').last().click({timeout:8000}).then(()=>step('submitted')).catch(()=>step('submit_failed'));
    for(let i=0;i<16&&!await signing();i++)await page.waitForTimeout(500);
    // 비회원 로그인 already signed (2026-12-10): 신청 lands on 서비스 신청 내역.
    if(await signing()){phase='sign';startedAt=Date.now();step('sign');return 'sign';}
-   out.afterSubmit=await where();
+   if(!place?.members)out.afterSubmit=await where();
+   else if(!out.steps.includes('submitted'))throw Error('member_submit_failed');
    return await view();
   }catch(e){step('error:'+String(e?.message||e).slice(0,40));phase='failed';return 'failed';}
  }
@@ -347,12 +401,18 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
     }else{step('view_missing');out.resultPage=v;}
    }
    target=context.pages().filter(x=>!x.isClosed()).at(-1);
-   if(!await looksLikeRegistry(target)){
+   if(!place?.members&&!await looksLikeRegistry(target)){
     step('agent:'+await runAgent());
     target=context.pages().filter(x=>!x.isClosed()).at(-1);
     await settle(target,3000);
    }
+   if(place?.members&&!await looksLikeRegistry(target))throw Error('document_not_verified');
    const viewer=await capture(target);
+   if(place?.members){
+    const text=viewer.frames.map(f=>f.text).join('\n');
+    if(!/\d{6}-\d\*{6}/.test(text)||/(?:^|\D)\d{6}[- ]?\d{7}(?!\d)/.test(text))throw Error('document_mask');
+    viewer.image=null;viewer.pdf=null;
+   }
    out.viewer={title:viewer.title,length:viewer.length,frames:viewer.frames.map(f=>f.url),image:!!viewer.image};
    const ok=await looksLikeRegistry(target)||!!viewer.image||!!viewer.pdf;
    if(!ok)out.where=await where();
@@ -365,7 +425,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
  // (login or signing) is the driver's, 'sign' right after the 신청, else the end.
  async function advance(){
   if(phase==='login'){
-   if(await signedIn())return await apply();
+   if(await mobileForm()||await signedIn())return await apply();
    if(expired()||out.steps.some(x=>/^(goto_failed|nonmember_missing|fincert_button_missing|fincert_click_failed)$/.test(x))){step('login_expired');phase='failed';return 'failed';}
    return 'waiting';
   }
@@ -384,6 +444,6 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
   return {title:mask(await p.title().catch(()=>'')).slice(0,80),frames};
  }
  async function close(){for(const p of context.pages())if(p!==context.pages()[0])await p.close().catch(()=>{});}
- return {allows,start,chooseField,signedIn,advance,close,expired,onLogin,where,phase:()=>phase,diagnostic:()=>out,viewer:()=>viewerCapture,page:()=>page};
+ return {allows,start,chooseField,signedIn,advance,close,expired,onLogin,where,phase:()=>phase,diagnostic:()=>place?.members?{steps:out.steps.map(s=>s.split(':')[0]),phase,options:out.steps.includes('member_options_verified')}:out,viewer:()=>viewerCapture,page:()=>page};
 }
 `;

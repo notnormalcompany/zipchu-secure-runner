@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:04682f7bc7f1d75f55351836706eb68ee9716e188b02cb99fcfaafa72f5aeead",
+  "release": "ff83bbd90924",
+  "publishedAt": "2026-12-18T05:33:40.329Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/ff83bbd90924",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "세대원 동의 시 정부24 상세 관계 조회 및 LH 행별 입력, 뒷자리와 과거 주소 제외"
+ },
+ {
   "digest": "sha256:7a8029389738a9156819e5f16cc2194c82b9a8c06fb42fcdd80d5091449c70a3",
   "release": "f433600e270c",
   "publishedAt": "2026-12-18T05:19:01.863Z",
