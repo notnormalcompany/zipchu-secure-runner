@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:7a8029389738a9156819e5f16cc2194c82b9a8c06fb42fcdd80d5091449c70a3",
+  "release": "f433600e270c",
+  "publishedAt": "2026-12-18T05:19:01.863Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/f433600e270c",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "정부24 모바일 등본 신청서와 선택 목록 조작 보완"
+ },
+ {
   "digest": "sha256:76887f611f6537975b832a9ac46afca60a95eca77b1a515f089304911c4bb4d8",
   "release": "fa0a79e663ea",
   "publishedAt": "2026-12-18T05:10:51.902Z",

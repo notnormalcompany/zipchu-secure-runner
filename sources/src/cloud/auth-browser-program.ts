@@ -186,8 +186,8 @@ async function act(command){
  const old=lastFrame.id;await capture();
  if(lastFrame.id!==old)return {...await capture(),conflict:'screen_changed'};
  if(command.action==='registryChoice'){
-  if(!registryActive()||registry.page()!==page)throw new Error('invalid_action');
-  await registry.chooseField(command.field);
+  if(!registryActive()||page!==current())throw new Error('invalid_action');
+  await registry.chooseField(command.field,page);
  }else if(command.action==='tap'){
   if(!Number.isFinite(command.x)||!Number.isFinite(command.y)||command.x<0||command.x>=390||command.y<0||command.y>=760)throw new Error('invalid_action');
   await page.mouse.click(command.x,command.y);
@@ -201,7 +201,9 @@ async function act(command){
   await page.keyboard.press('Control+A');
   await page.keyboard.insertText(command.text);
  }else if(command.action==='key'){
-  if(!['Backspace','Tab','Enter','Escape'].includes(command.key))throw new Error('invalid_action');
+  if(['ArrowDown','ArrowUp'].includes(command.key)){
+   if(!registryActive()||new URL(page.url()).origin!=='https://plus.gov.kr'||!await page.evaluate(()=>document.activeElement?.matches('select:enabled')))throw new Error('invalid_action');
+  }else if(!['Backspace','Tab','Enter','Escape'].includes(command.key))throw new Error('invalid_action');
   await page.keyboard.press(command.key);
  }else throw new Error('invalid_action');
  revision++;lastFrame=null;await new Promise(r=>setTimeout(r,200));return capture();

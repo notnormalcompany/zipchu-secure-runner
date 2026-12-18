@@ -262,9 +262,9 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
  }
  // 주민등록상 주소 (시도, 시군구) from the person's saved household answers.
  const regionWords={충북:'충청북',충남:'충청남',경북:'경상북',경남:'경상남'};
- async function address(){
+ async function address(target=page){
   if(!place?.region){step('address_missing');return;}
-  const selects=page.locator('select:visible');
+  const selects=target.locator('select:visible');
   const n=await selects.count();
   for(let i=0;i<n;i++){
    const pickIndex=(texts,test)=>texts.findIndex(t=>test(t.replace(/\s+/g,'')));
@@ -277,7 +277,7 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
    if(!place.district){step('district_missing');return;}
    const d=place.district.replace(/\s+/g,'');
    for(let k=0;k<12;k++){
-    await page.waitForTimeout(500);
+    await target.waitForTimeout(500);
     const next=selects.nth(i+1);
     const opts=await next.locator('option').allInnerTexts().catch(()=>[]);
     let j=pickIndex(opts,t=>t===d);if(j<0)j=pickIndex(opts,t=>t.startsWith(d));
@@ -289,15 +289,23 @@ export function createRegistryReader({context,agent=null,budgetMs=300000,place=n
  }
  // A native menu is drawn in the screenshot but remote pointer events go
  // to the page underneath. Keep these explicit choices separate from apply().
- async function chooseField(field){
-  if(phase!=='login'||!page||new URL(page.url()).origin!=='https://plus.gov.kr'||!await signedIn())throw new Error('invalid_action');
-  const form=(await page.locator('body').innerText()).replace(/\s/g,'');
-  if(!form.includes('주민등록상주소')||!form.includes('발급형태')||!form.includes('선택발급'))throw new Error('invalid_action');
-  if(field==='residence')return address();
-  if(field!=='otherPurpose')throw new Error('invalid_action');
-  const purpose=page.locator('select:visible').filter({has:page.locator('option',{hasText:/^\s*부동산\s*업무용\s*$/})});
-  if(await purpose.count()!==1)throw new Error('invalid_action');
-  await purpose.selectOption({label:'기타'},{timeout:2500});
+ async function chooseField(field,target=page){
+  // The mobile form can open in a separate tab without the desktop logout link.
+  // Operate only on the visible government form tied to this exact frame.
+  if(phase!=='login'||!target||target!==context.pages().at(-1)||new URL(target.url()).origin!=='https://plus.gov.kr')throw new Error('invalid_action');
+  const forms=target.frames().filter(f=>f.url().startsWith('https://plus.gov.kr/'));
+  for(const frame of forms){
+   const form=await frame.evaluate(()=>document.body.innerText.replace(/[^가-힣]/g,'')).catch(()=>'');
+   if(!form.includes('주민등록상주소')||!form.includes('발급형태')||!form.includes('선택발급'))continue;
+   if(field==='residence')return address(frame);
+   if(field!=='otherPurpose')throw new Error('invalid_action');
+   const purpose=frame.locator('select:visible').filter({has:frame.locator('option',{hasText:/부동산\s*업무용/})});
+   if(await purpose.count()!==1)throw new Error('invalid_action');
+   const index=await purpose.evaluate(e=>[...e.options].findIndex(o=>o.text.trim()==='기타'&&!o.disabled));
+   if(index<0)throw new Error('invalid_action');
+   return purpose.selectOption({index},{timeout:2500});
+  }
+  throw new Error('invalid_action');
  }
  // After the login: fill the 발급 form and press 신청; the 전자서명 window
  // that follows is the fixed driver's (a separate credential use).
