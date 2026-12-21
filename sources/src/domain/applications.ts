@@ -1,6 +1,7 @@
 import {lhMismatch,lhTokens} from './lh-review';
 import {nextProviderStart,providerSlotSchema,providerSlots} from './provider-hours';
 import {z} from 'zod';
+import {applySiteOf} from './sources';
 import {incomePercent,type Household} from './household';
 
 // Agent applications: one engine, four sites. A browser agent follows the
@@ -186,7 +187,8 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '6. 최종 확인에서 submit 액션. 전자서명은 다른 프로그램이 처리한다. 접수번호가 보이면 done.',
   ].join('\n')},
 };
-export const siteFor=(noticeId:string):ApplicationSite=>noticeId.startsWith('LH:')?'lh':noticeId.startsWith('SH:')?'sh':noticeId.startsWith('GH:')?'gh':'applyhome';
+// The site for a notice comes from its source (domain/sources.ts); null when the person applies themselves.
+export const siteFor=(noticeId:string):ApplicationSite|null=>applySiteOf(noticeId);
 
 // Result of one VM step, reported to the server. Never contains a credential.
 export const applicationStepSchema=z.object({

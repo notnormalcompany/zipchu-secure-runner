@@ -20,7 +20,7 @@
 
 1. 증명 받기: `curl "https://runner.zipchu.com/attestation?nonce=$(openssl rand -hex 16)"`
    - `token`은 PKI 형식 JWT입니다. `x5c` 체인이 [Confidential Space 루트](https://confidentialcomputing.googleapis.com/.well-known/confidential_space_root.crt)(SHA-1 `B9:51:20:74:2C:24:E3:AA:34:04:2E:1C:3B:A3:AA:D2:8B:21:23:21`)로 이어지는지, `dbgstat == disabled-since-boot`, `eat_nonce`에 보낸 nonce와 `zsr1-key:<공개키 SHA-256>`이 있는지 확인하세요.
-   - 집츄 앱이 쓰는 검증 코드: [`sources/src/components/mobile/runner-attestation.ts`](sources/src/components/mobile/runner-attestation.ts)
+   - 기기 쪽 검증 코드(집츄 앱의 iOS·Android 검증이 이 코드를 옮긴 것): [`sources/src/device/runner-attestation.ts`](sources/src/device/runner-attestation.ts)
 2. 토큰의 `submods.container.image_digest`가 [공개 기록](https://zipchu.com/security)과 `releases.json`의 최신 해시와 같은지 확인하세요.
 3. 이미지를 직접 받아 이 저장소와 비교하세요(익명 읽기 가능):
    ```sh

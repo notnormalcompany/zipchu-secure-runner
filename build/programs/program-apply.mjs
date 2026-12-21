@@ -37,6 +37,7 @@ const redactMembers=value=>{
  return text;
 };
 const memberFilled=new Set();
+let memberRefusals=0;
 const memberIds=[...new Set(memberKeys.map(k=>k.replace(/(Name|Birth)$/,'')))];
 const residentReady=memberIds.length>0&&memberIds.every(m=>residents[m+'Resident']);
 let memberForm=false,needsMemberNumber=false,memberNumberForm=false;
@@ -52,10 +53,15 @@ const memberBlock=()=>{
  if(config.applicant?.['혼인']==='기혼'&&!relationships.some(([,v])=>String(v).includes('신청자와의 관계 배우자')))return true;
  return relationships.length!==size-1||relationships.some(([key,v])=>String(v).includes('미확인')||!memberFilled.has(key+'Name'));
 };
-const memberStop=()=>({state:'needs_user',message:needsMemberNumber?
+// Which check stopped, in opaque words (keys, never values): the same
+// friendly message covers several checks, and a dry run must say which.
+const memberStop=(why='')=>({state:'needs_user',message:(needsMemberNumber?
  'LH 신청서에 세대원 주민등록번호 입력란이 있는데 저장된 세대원 번호가 없어요. 아직 제출하지 않았어요. 세대원 자동 입력을 켜 두면 다음 등본 발급 때 번호까지 저장돼요. 집츄 채팅에 번호를 보내지 말고 LH청약플러스에서 직접 신청해 주세요.':
  residentMissing()?'LH 신청서의 세대원 주민등록번호 뒷자리 칸에 번호를 넣지 못했어요(보안 키패드이거나 칸을 하나로 특정하지 못함). 아직 제출하지 않았어요. LH청약플러스에서 직접 확인해 주세요.':
- '세대원 범위와 신청자와의 관계를 확인해 주세요. 배우자가 다른 등본에 있으면 배우자 세대도 확인해야 해요.'});
+ '세대원 범위와 신청자와의 관계를 확인해 주세요. 배우자가 다른 등본에 있으면 배우자 세대도 확인해야 해요.')+(why?' (멈춘 지점: '+why+')':'')});
+// What the model is told about the 세대원 rows: who is done, who is next.
+const memberProgress=()=>memberIds.length?{done:memberIds.filter(m=>memberFilled.has(m+'Name')),next:memberIds.filter(m=>!memberFilled.has(m+'Name')).map(m=>({name:m+'Name',birth:m+'Birth'})).slice(0,1),
+ note:'done 세대원은 이미 성명·생년월일(앞자리)·뒷자리까지 입력됨. 같은 키를 다시 쓰지 않는다. next가 있으면 세대원 추가로 빈 행을 하나 만든 뒤 그 행의 성명에 next.name부터 입력한다.'}:undefined;
 async function memberInput(el,key,frame,p){
  if(config.site.site!=='lh'||frame!==p.mainFrame()||new URL(frame.url()).origin!=='https://apply.lh.or.kr'||!/^\/lhapply\/apply\/(silh|rtho)\//.test(new URL(frame.url()).pathname))return null;
  return el.evaluate((e,kind)=>{
@@ -672,7 +678,7 @@ async function step({allowSubmit,practice}){
   return {state:'progress',message:'청약연습 화면을 열었어요',page:info()};
  }
  if(config.mode==='live'&&submitRef&&allowSubmit&&!submitClicked){
-  if(memberBlock())return memberStop();
+  if(memberBlock())return memberStop('live-check');
   const target=submitRef;submitRef=null;
   const el=target.frame.locator('[data-zipchu-ref="'+target.ref+'"]').first();
   const text=await pageText(p);
@@ -746,7 +752,7 @@ async function decide(p,info,allowSubmit,practice){
  // Some forms label the field only as 주민등록번호 under a separate heading.
  if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))numberNeeded();
  const incompleteNumber=config.mode==='live'&&needsMemberNumber&&!submitClicked;
- if(incompleteNumber&&memberKeys.every(k=>memberFilled.has(k)))return memberStop();
+ if(incompleteNumber&&memberKeys.every(k=>memberFilled.has(k)))return memberStop('number-missing');
  let decision;
  if(practice?.action==='housing'&&shHousingPage(p)&&!shSelectionRoot&&!dialog){
   const links=obs.elements.filter(t=>housingLink(t.text)&&obs.frames[t.frame]===p.mainFrame());
@@ -762,7 +768,7 @@ async function decide(p,info,allowSubmit,practice){
   if(decision.summary!==undefined){steps--;return {state:'progress',page:info(),message:'연습 항목',summary:decision.summary};}
  }
  else if(!config.agent)return {state:'needs_user',message:'청약연습 경로 확인 필요',page:info()};
- else try{decision=await ask([{role:'system',content:system(menus)},{role:'user',content:JSON.stringify({dialog:d?{type:d.type(),message:mask(d.message()).slice(0,400)}:null,frames:obs.texts,elements:obs.elements,lists:menus.map(({label},index)=>({index,label:mask(label)})),previous:trace.slice(-6)})}]);}
+ else try{decision=await ask([{role:'system',content:system(menus)},{role:'user',content:JSON.stringify({dialog:d?{type:d.type(),message:mask(d.message()).slice(0,400)}:null,frames:obs.texts,elements:obs.elements,lists:menus.map(({label},index)=>({index,label:mask(label)})),previous:trace.slice(-6),members:memberProgress()})}]);}
  catch{trace.push({action:'error'});return {state:'progress',message:'잠시 후 다시 시도',page:info()};}
  if(decision.action==='submit'&&config.site.site==='lh'&&(lhInputPage(p)||!practice)&&/^청약신청서입력(?:내용|사항|내역)?확인$/.test(obs.elements.find(e=>e.ref===Number(decision.ref))?.text.replace(/\s/g,'')||''))decision.action='click';
  // A model may name the approved URL instead of its menu index.
@@ -771,7 +777,7 @@ async function decide(p,info,allowSubmit,practice){
   if(index>=0)decision={action:'open_list',index};
  }
  const action=String(decision.action||'wait'),why=String(decision.why||'').slice(0,120);
- if(incompleteNumber&&action!=='scroll'&&!(action==='type'&&memberKeys.includes(decision.fill)))return memberStop();
+ if(incompleteNumber&&action!=='scroll'&&!(action==='type'&&memberKeys.includes(decision.fill)))return memberStop('number-missing');
  trace.push({action,why});
  if(submitClicked&&!['dialog','wait','done','need_user','fail'].includes(action))
   return {state:'unknown',message:'제출 이후 접수 결과를 확인할 수 없어 중복 신청을 막았어요.',page:info()};
@@ -791,7 +797,7 @@ async function decide(p,info,allowSubmit,practice){
   if(confirmSubmit&&decision.accept===true&&!submitClicked){
    // The site's own "apply?" confirmation is the submit itself.
    if(config.mode!=='live')return {state:'ready',message:'제출 확인 창 직전에서 멈췄어요.',page:info(),summary:mask(d.message()).slice(0,400)};
-   if(memberBlock())return memberStop();
+   if(memberBlock())return memberStop('live-check');
    if(!allowSubmit){return {state:'ready',message:'제출 확인 창',page:info(),summary:mask(d.message()).slice(0,400)};}
    submitClicked=true;submittedAt=Date.now();
   }
@@ -867,7 +873,7 @@ async function decide(p,info,allowSubmit,practice){
    return {state:'progress',message:'최종 화면에서 공고명·주택형을 확인하지 못했어요.',page:info()};
   }
   if(config.mode!=='live')return {state:'ready',message:'제출 직전에서 멈췄어요.',page:info(),summary:text.slice(0,4000)};
-  if(memberBlock())return memberStop();
+  if(memberBlock())return memberStop('live-check');
   const node=await el.elementHandle({timeout:1500}).catch(()=>null);
   const control=node&&await node.evaluate(submitIdentity).catch(()=>null);
   if(!control)return {state:'needs_user',message:'제출 항목을 다시 확인할 수 없어요.',page:info()};
@@ -899,8 +905,11 @@ async function decide(p,info,allowSubmit,practice){
    if(key!==null&&!Object.hasOwn(fill,key))return {state:'progress',message:'입력할 값이 없어요',page:info()};
    let text=key!==null?String(fill[key]):String(decision.text||'');
    if(key&&memberKeys.includes(key)){
-    if(memberFilled.has(key))return memberStop();
-    if(key.endsWith('Birth')&&!await memberRow(el,key))return memberStop();
+    // Nothing is typed on these two: say why and let the model pick again.
+    // A model stuck on the same refusal stops with the reason.
+    const refuse=(why,message)=>{trace.push({action:'refused',fill:key,why});return ++memberRefusals>4?memberStop(why+' '+key):{state:'progress',message,page:info()};};
+    if(memberFilled.has(key))return refuse('already-filled',key.match(/\d+/)[0]+'번째 세대원은 이미 입력했어요. 다음 세대원 행을 확인해요');
+    if(key.endsWith('Birth')&&!await memberRow(el,key))return refuse('birth-without-name','세대원 생년월일은 같은 행에 성명을 먼저 넣은 뒤 입력해요');
     const format=await memberInput(el,key,obs.frames[target.frame],p);
     if(!format)return {state:'progress',message:'세대원 입력란의 용도와 기존 등록 여부를 다시 확인해 주세요.',page:info()};
     memberForm=true;
@@ -912,7 +921,7 @@ async function decide(p,info,allowSubmit,practice){
    if(text.length>140||/\d{6}\s*-?\s*[1-8]\d{6}/.test(text)||target.kind==='input:password')return {state:'progress',message:'입력 거절',page:info()};
    await el.fill(text,{timeout:5000});
    if(key&&memberKeys.includes(key)){
-    if(await el.inputValue()!==text)return memberStop();
+    const typed=await el.inputValue();if(key.endsWith('Birth')?typed.replace(/\D/g,'')!==text.replace(/\D/g,''):typed.trim()!==text){await el.fill('',{timeout:2000}).catch(()=>{});return memberStop('fill-mismatch '+key);}
     memberFilled.add(key);
     if(key.endsWith('Name')){
      const row=await memberRow(el,key);
@@ -923,7 +932,7 @@ async function decide(p,info,allowSubmit,practice){
     }else if(memberNumberForm){
      const r=await fillMemberResident(el,key);
      if(r==='ok')return {state:'progress',message:'세대원 생년월일 입력 확인 · 세대원 주민등록번호 뒷자리 입력 확인',page:info()};
-     if(config.mode==='live'&&r!=='none'&&r!=='missing')return memberStop();
+     if(config.mode==='live'&&r!=='none'&&r!=='missing')return memberStop('resident-'+r);
     }
     return {state:'progress',message:key.endsWith('Name')?'세대원 성명 입력 확인':'세대원 생년월일 입력 확인',page:info()};
    }

@@ -1,3 +1,6 @@
+// Reference device code (the web member app is gone): the iOS/Android apps
+// port this check, the tests use it, and the secure runner's public source
+// repository publishes it (secure-runner/publish-source.sh).
 // Device-side check of the 보안 실행기 before anything is sealed for it.
 // The runner returns a Confidential Space PKI token signed by Google. We check
 // the certificate chain up to the pinned Confidential Space root, the token
