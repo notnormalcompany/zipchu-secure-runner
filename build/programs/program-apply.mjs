@@ -169,6 +169,9 @@ async function fillMemberRelation(row,key){
  const answer=String(config.applicant?.[key.slice(0,-4)]||'');
  const relation=answer.match(/신청자와의 관계 (부모|부|모|배우자|자녀)$/)?.[1];
  if(!relation)return;
+ const back=residents[key.slice(0,-4)+'Resident'];
+ const sex=back?(Number(back[0])%2?'부':'모'):null;
+ const words=relation==='부모'?['부모',...(sex?[sex]:[])]:/^(부|모)$/.test(relation)?[relation,'부모']:[relation];
  const options=row.locator('select:visible:enabled');
  const choices=[];
  for(const select of await options.all()){
@@ -177,9 +180,14 @@ async function fillMemberRelation(row,key){
    const label=[s.title,s.getAttribute('aria-label'),header,...Array.from(s.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
    if(!/신청(인|자)(와|과)의?관계/.test(label)||/세대주/.test(label))return null;
    if(s.value&&!/선택/.test(s.selectedOptions[0]?.text||''))return null;
-   const matches=[...s.options].filter(o=>!o.disabled&&o.value&&o.text.trim()===relation);
-   return matches.length===1?matches[0].index:null;
-  },relation);
+   // The form's own word first; 부모 ↔ 부·모 only through the 뒷자리 성별 digit.
+   for(const word of relation){
+    const matches=[...s.options].filter(o=>!o.disabled&&o.value&&o.text.trim()===word);
+    if(matches.length===1)return matches[0].index;
+    if(matches.length>1)return null;
+   }
+   return null;
+  },words);
   if(choice!==null)choices.push({select,choice});
  }
  if(choices.length===1)await choices[0].select.selectOption({index:choices[0].choice},{timeout:3000});
