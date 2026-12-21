@@ -37,6 +37,7 @@ const redactMembers=value=>{
  return text;
 };
 const memberFilled=new Set();
+let lastNotice='',noticeRepeats=0;const outlined=new Set();
 let memberRefusals=0;
 const memberIds=[...new Set(memberKeys.map(k=>k.replace(/(Name|Birth)$/,'')))];
 const residentReady=memberIds.length>0&&memberIds.every(m=>residents[m+'Resident']);
@@ -735,10 +736,15 @@ async function decide(p,info,allowSubmit,practice){
  // An LH alert blocks the DOM. Never ask the model to fill a field while
  // there are no controls to inspect. Preserve the notice for the next step.
  if(!practice&&config.site.site==='lh'&&pinAt.login&&!submitClicked&&d?.type()==='alert'){
-  trace.push({action:'notice',message:mask(d.message()).slice(0,180)});
+  const notice=mask(d.message()).slice(0,180);
+  trace.push({action:'notice',message:notice});
   dialog=null;await d.dismiss();
   await new Promise(resolve=>setTimeout(resolve,400));
-  return {state:'progress',message:'LH 안내 확인 후 입력란 다시 확인',page:info()};
+  // The same LH alert again and again means the model keeps pressing a
+  // control the site refuses: stop with the site's own words.
+  noticeRepeats=notice===lastNotice?noticeRepeats+1:1;lastNotice=notice;
+  if(noticeRepeats>=4)return {state:'needs_user',message:'LH 안내가 반복돼 멈췄어요: '+notice.slice(0,160),page:info()};
+  return {state:'progress',message:'LH 안내 확인 후 입력란 다시 확인 · '+notice.slice(0,160),page:info()};
  }
  if(config.site.site==='lh'&&config.plan.residence==='기타지역')
   obs.elements=obs.elements.filter(t=>!/^거주시작일입력$/.test(t.text.replace(/\s/g,'')));
@@ -751,6 +757,11 @@ async function decide(p,info,allowSubmit,practice){
  if(config.site.site==='lh'&&(obs.texts.some(f=>/세대원\s*(추가|정보)|세대구성원\s*입력/.test(f.text))||obs.elements.some(t=>/세대원|세대구성원|가구원/.test([t.section,t.text,t.row].join(' '))&&/성명|이름|주민등록번호|생년월일|추가/.test([t.section,t.text,t.row].join(' ')))))memberForm=true;
  // Some forms label the field only as 주민등록번호 under a separate heading.
  if(memberForm&&obs.elements.some(t=>/주민등록번호|주민번호/.test(t.text)&&t.kind.startsWith('input:')&&!t.value&&!t.readOnly))numberNeeded();
+ if(config.mode==='dry'&&memberForm&&config.site.site==='lh'&&!outlined.has(p.url())){
+  const parts=obs.elements.filter(t=>t.kind.startsWith('input:')||t.kind==='select'||/추가|삭제/.test(t.text)).filter(t=>/세대원|가구원|세대구성원|관계|성명|주민|생년/.test([t.section,t.row,t.text].join(' ')))
+   .map(t=>t.ref+' '+t.kind.replace('input:','')+' '+String(t.text).replace(/\s/g,'').slice(0,12)+(t.kind==='select'?'='+(t.value||'-'):t.value!==undefined?(t.value?'(채움)':'(빈칸)'):''));
+  if(parts.length){outlined.add(p.url());return {state:'progress',message:'세대원 영역 구조 · '+parts.join(' | ').slice(0,260),page:info()};}
+ }
  const incompleteNumber=config.mode==='live'&&needsMemberNumber&&!submitClicked;
  if(incompleteNumber&&memberKeys.every(k=>memberFilled.has(k)))return memberStop('number-missing');
  let decision;
@@ -891,7 +902,7 @@ async function decide(p,info,allowSubmit,practice){
    const inputCheck=action==='click'&&lhInputPage(p)&&obs.frames[target.frame]===p.mainFrame()&&/^청약신청서입력(?:내용|사항|내역)?확인$/.test(target.text.replace(/\s/g,''));
    const r=await press(el,action);
    if(inputCheck&&r==='dialog')reviewDialog=dialog;
-   if(r==='failed'){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패',page:info()};}if(r==='dialog')return {state:'progress',message:'안내 창이 떴어요',page:info()};}
+   if(r==='failed'){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패 · '+action+' '+target.kind+' '+String(target.text||'').slice(0,40),page:info()};}if(r==='dialog')return {state:'progress',message:'안내 창이 떴어요',page:info()};}
   else if(action==='select'){
    if(config.site.site==='lh'&&memberKeys.length&&await el.evaluate(s=>{
     const labels=[s.title,s.getAttribute('aria-label'),...Array.from(s.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
@@ -937,7 +948,7 @@ async function decide(p,info,allowSubmit,practice){
     return {state:'progress',message:key.endsWith('Name')?'세대원 성명 입력 확인':'세대원 생년월일 입력 확인',page:info()};
    }
   }else return {state:'progress',message:'알 수 없는 동작',page:info()};
- }catch{return {state:'progress',message:'동작 실패',page:info()};}
+ }catch(e){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패 · '+action+' '+target.kind+' '+String(target.text||'').slice(0,40)+' · '+String(e?.message||'').split('\n')[0].replace(/[0-9]{5,}/g,'#').slice(0,80),page:info()};}
  await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});
  // The address popup may close synchronously after copying its result.
  await new Promise(resolve=>setTimeout(resolve,900));

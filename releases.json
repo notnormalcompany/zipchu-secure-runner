@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:5ca36060c1fde6d3d3376ef95b530090419e7e26df9215912844666321d919c1",
+  "release": "63560796af2c",
+  "publishedAt": "2026-12-21T03:16:42.228Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/63560796af2c",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 실행 기록 진단"
+ },
+ {
   "digest": "sha256:7d4047d5af13bfb6e25ef6cdf6a1accae09a5617b26c6021c185bc0d9c87b6cf",
   "release": "f4830121034f",
   "publishedAt": "2026-12-21T02:41:55.555Z",
