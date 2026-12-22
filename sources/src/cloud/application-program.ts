@@ -47,6 +47,9 @@ const redactMembers=value=>{
 const memberFilled=new Set();
 let lastNotice='',noticeRepeats=0;const outlined=new Set();
 let memberRefusals=0,memberMiss='';
+// The applicant's 성별 digit, kept from the login's own resident number for
+// this run only: the 등본 says 자녀 but LH lists 자 and 녀.
+let selfBack=null;
 const memberIds=[...new Set(memberKeys.map(k=>k.replace(/(Name|Birth)$/,'')))];
 const residentReady=memberIds.length>0&&memberIds.every(m=>residents[m+'Resident']);
 let memberForm=false,needsMemberNumber=false,memberNumberForm=false;
@@ -192,7 +195,8 @@ async function chooseRelation(scope,which,words,self){
    let mine=true;
    if(self){
     const row=s.closest('tr,li')||s.parentElement?.parentElement;
-    const inputs=[...(row?.querySelectorAll('input:not([type=hidden])')||[])].filter(i=>i.getClientRects().length);
+    // Typed fields only: a masked 뒷자리 (password) or a 세대구분 radio says nothing about whose row it is.
+    const inputs=[...(row?.querySelectorAll('input:not([type=hidden],[type=password],[type=radio],[type=checkbox],[type=button],[type=submit])')||[])].filter(i=>i.getClientRects().length);
     mine=!!row&&inputs.length>0&&inputs.every(i=>i.value&&!names.includes(i.value))&&!names.some(n=>row.innerText.includes(n));
    }
    found.push({s,mine});
@@ -231,8 +235,10 @@ function kinWords(relation,back){
 async function fillApplicantRelation(scope){
  const head=String(config.applicant?.self||'').match(/세대주 기준 (세대주|배우자|자녀|부모)$/)?.[1];
  const own=await chooseRelation(scope,'applicant',['본인'],true);
- const headSet=head?await chooseRelation(scope,'head',kinWords(head,null),true):null;
- return own==='set'||headSet==='set'?'set':null;
+ const headSet=head?await chooseRelation(scope,'head',kinWords(head,selfBack),true):null;
+ if(own==='set'||headSet==='set')return 'set';
+ // Why the applicant's own row stayed empty (option names, never values).
+ return headSet||own||(head?null:'세대주 기준 관계 미확인');
 }
 async function fillMemberRelation(row,key){
  const answer=String(config.applicant?.[key.slice(0,-4)]||'');
@@ -545,6 +551,7 @@ async function credentials(input){
  secretUntil=Date.now()+180000;
  try{
   driverBusy=true;secretAt=Date.now();const phase=submitClicked?'sign':'login';
+  if(/^\d{6}[1-8]/.test(String(input?.residentNumber||'')))selfBack=input.residentNumber[6];
   const r=await driver()(input);
   if(r.pinAttempted)pinAt[phase]=Date.now();
   if(dialogNotice==='비밀번호 오류')return {status:'blocked',reason:'pin_rejected',pinAttempted:!!r.pinAttempted};
@@ -1027,6 +1034,7 @@ async function decide(p,info,allowSubmit,practice){
     const rel=key?await fillMemberRelation(el.locator('xpath=ancestor::tr[1]'),key):null;
     const self=key?null:await fillApplicantRelation(el.locator('xpath=ancestor::body'));
     if(self==='set')return {state:'progress',message:'신청자 본인 관계 확인',page:info()};
+    if(self)return {state:'progress',message:'신청자 본인 관계를 고르지 못했어요 · '+self,page:info()};
     return {state:'progress',message:rel==='set'?'신청자와의 관계 선택 확인':key?'신청자와의 관계는 확인된 관계만 자동으로 선택해요 · '+(rel||'확인된 관계 없음'):'신청자와의 관계는 성명 입력 후 확인된 관계만 자동으로 선택합니다. 성명부터 입력하세요.',page:info()};
    }
    await el.selectOption({label:String(decision.option||'')},{timeout:5000});
