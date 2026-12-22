@@ -38,7 +38,7 @@ const redactMembers=value=>{
 };
 const memberFilled=new Set();
 let lastNotice='',noticeRepeats=0;const outlined=new Set();
-let memberRefusals=0;
+let memberRefusals=0,memberMiss='';
 const memberIds=[...new Set(memberKeys.map(k=>k.replace(/(Name|Birth)$/,'')))];
 const residentReady=memberIds.length>0&&memberIds.every(m=>residents[m+'Resident']);
 let memberForm=false,needsMemberNumber=false,memberNumberForm=false;
@@ -64,22 +64,22 @@ const memberStop=(why='')=>({state:'needs_user',message:(needsMemberNumber?
 const memberProgress=()=>memberIds.length?{done:memberIds.filter(m=>memberFilled.has(m+'Name')),next:memberIds.filter(m=>!memberFilled.has(m+'Name')).map(m=>({name:m+'Name',birth:m+'Birth'})).slice(0,1),
  note:'done 세대원은 이미 성명·생년월일(앞자리)·뒷자리까지 입력됨. 같은 키를 다시 쓰지 않는다. next가 있으면 세대원 추가로 빈 행을 하나 만든 뒤 그 행의 성명에 next.name부터 입력한다.'}:undefined;
 async function memberInput(el,key,frame,p){
- if(config.site.site!=='lh'||frame!==p.mainFrame()||new URL(frame.url()).origin!=='https://apply.lh.or.kr'||!/^\/lhapply\/apply\/(silh|rtho)\//.test(new URL(frame.url()).pathname))return null;
+ if(config.site.site!=='lh'||frame!==p.mainFrame()||new URL(frame.url()).origin!=='https://apply.lh.or.kr'||!/^\/lhapply\/apply\/(silh|rtho|pcrt)\//.test(new URL(frame.url()).pathname)){memberMiss='path '+new URL(frame.url()).pathname.slice(0,60);return null;}
  return el.evaluate((e,kind)=>{
-  if(!e.matches('input:not([type]),input[type=text],input[type=tel],input[type=number],input[type=date]')||e.disabled||e.readOnly||e.value||!e.getClientRects().length)return null;
+  if(!e.matches('input:not([type]),input[type=text],input[type=tel],input[type=number],input[type=date]')||e.disabled||e.readOnly||e.value||!e.getClientRects().length)return 'x:state';
   const compact=v=>String(v||'').replace(/\s/g,'');
   const row=e.closest('tr'),table=e.closest('table');
   const section=e.closest('fieldset,section,[role=group],.form-group')||table;
   const header=table?.querySelector('thead tr:last-child')?.cells[e.closest('td')?.cellIndex]?.innerText;
-  if(/신청자본인|신청인본인/.test(compact(row?.innerText))||Array.from(row?.querySelectorAll('select')||[]).some(x=>compact(x.selectedOptions[0]?.text)==='본인'))return null;
+  if(/신청자본인|신청인본인/.test(compact(row?.innerText))||Array.from(row?.querySelectorAll('select')||[]).some(x=>compact(x.selectedOptions[0]?.text)==='본인'))return 'x:self-row';
   const label=compact([e.title,e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],l=>l.innerText),header,row?.querySelector('th')?.innerText].join(' '));
   const context=compact([label,table?.caption?.innerText,table?.querySelector('thead')?.innerText,section?.querySelector('legend,h2,h3,h4')?.innerText,table?.parentElement?.previousElementSibling?.innerText?.slice(-100)].join(' '));
-  if(!/세대원|세대구성원|가구원|세대구성정보/.test(context)||/신청자본인|신청인성명|신청자성명|신청자이름|대리인|연락처|주소|비밀번호/.test(label))return null;
-  if(kind==='Name')return /성명|이름/.test(label)&&e.type==='text'?'name':null;
+  if(!/세대원|세대구성원|가구원|세대구성정보/.test(context)||/신청자본인|신청인성명|신청자성명|신청자이름|대리인|연락처|주소|비밀번호/.test(label))return 'x:context '+label.slice(0,30);
+  if(kind==='Name')return /성명|이름/.test(label)&&e.type==='text'?'name':'x:label '+label.slice(0,30);
   if(/생년월일/.test(label)&&!/뒷자리|후단|주민번호|주민등록번호/.test(label))return e.type==='date'?'date':e.maxLength===6?'short':'full';
   const first=e.closest('td')?.querySelector('input:not([type=hidden])')===e;
   return /주민등록번호|주민번호/.test(label)&&!/뒷자리|후단/.test(label)&&(/앞자리|앞6|전단|생년월일/.test(label)||first)&&e.maxLength===6?'short':null;
- },key.endsWith('Name')?'Name':'Birth');
+ },key.endsWith('Name')?'Name':'Birth').then(r=>{if(r&&r.startsWith('x:')){memberMiss=r.slice(2);return null;}return r;});
 }
 // Bind each birth date and relationship to the name row actually filled.
 async function memberRow(el,key){
@@ -406,7 +406,7 @@ async function observe(p){
    const labelOf=e=>((e.id&&document.querySelector('label[for="'+CSS.escape(e.id)+'"]'))||e.closest('label'))?.innerText||e.getAttribute('aria-label')||e.title||e.placeholder||e.name||'';
    // Inspect labels only, including rows outside the observation window.
    // Never read a protected value or give a protected input a model ref.
-   const memberNumber=fi===0&&location.origin==='https://apply.lh.or.kr'&&/^\/lhapply\/apply\/(silh|rtho)\//.test(location.pathname)&&
+   const memberNumber=fi===0&&location.origin==='https://apply.lh.or.kr'&&/^\/lhapply\/apply\/(silh|rtho|pcrt)\//.test(location.pathname)&&
     [...document.querySelectorAll('input:not([type=hidden])')].some(e=>{
      if(!visible(e)||e.disabled||e.readOnly)return false;
      const label=labelOf(e).replace(/\s/g,'');
@@ -975,8 +975,8 @@ async function decide(p,info,allowSubmit,practice){
     const refuse=(why,message)=>{trace.push({action:'refused',fill:key,why});return ++memberRefusals>4?memberStop(why+' '+key):{state:'progress',message,page:info()};};
     if(memberFilled.has(key))return refuse('already-filled',key.match(/\d+/)[0]+'번째 세대원은 이미 입력했어요. 다음 세대원 행을 확인해요');
     if(key.endsWith('Birth')&&!await memberRow(el,key))return refuse('birth-without-name','세대원 생년월일은 같은 행에 성명을 먼저 넣은 뒤 입력해요');
-    const format=await memberInput(el,key,obs.frames[target.frame],p);
-    if(!format)return {state:'progress',message:'세대원 입력란의 용도와 기존 등록 여부를 다시 확인해 주세요.',page:info()};
+    memberMiss='';const format=await memberInput(el,key,obs.frames[target.frame],p);
+    if(!format)return {state:'progress',message:'세대원 입력란의 용도와 기존 등록 여부를 다시 확인해 주세요.'+(memberMiss?' (멈춘 지점: '+memberMiss+')':''),page:info()};
     memberForm=true;
     if(format==='short'&&/주민/.test([target.text,target.row].join(' ')))numberNeeded();
     if(format==='short')text=text.slice(2);
