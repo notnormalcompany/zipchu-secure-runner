@@ -906,16 +906,22 @@ async function decide(p,info,allowSubmit,practice){
   const place=control?await el.evaluate(e=>{
    const c=e.control||e,clean=t=>String(t||'').replace(/\s+/g,' ').trim();
    const own=clean([c.title,c.getAttribute('aria-label'),...Array.from(c.labels||[],l=>l.innerText)].join(' '));
-   const box=c.closest('td,li,dd,fieldset')||c.parentElement;
+   // The nearest ancestor that writes a rank (LH puts "3순위" in a sibling
+   // cell or block, not always next to the radio); else the nearest one with
+   // some text of its own (the question a 예/아니오 answers).
+   // Option lists are choices, not headings: their words never count.
+   const textOf=n=>{const k=n.cloneNode(true);k.querySelectorAll('select,option,script,style').forEach(x=>x.remove());return clean(k.textContent);};
+   const up=test=>{let n=c;for(let i=0;i<8&&n.parentElement&&n.parentElement!==document.body;i++){n=n.parentElement;if(test(textOf(n)))return n;}return null;};
+   const box=up(t=>/[1-3]\s*순위/.test(t))||up(t=>t.replace(own,'').trim().length>=12)||c.closest('td,li,dd,fieldset')||c.parentElement;
    let before='',after='',seen=false;
    const walk=document.createTreeWalker(box,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
    for(let n=walk.currentNode;n;n=walk.nextNode()){
     if(n===c){seen=true;continue;}
     if(n.nodeType===1&&n.matches('input:not([type=hidden]),select,textarea')){if(seen)break;before='';continue;}
-    if(n.nodeType===3){if(seen)after+=n.textContent;else before+=n.textContent;}
+    if(n.nodeType===3&&!n.parentElement?.closest('select,script,style')){if(seen)after+=n.textContent;else before+=n.textContent;}
    }
    const head=c.closest('tr')?.querySelector('th')?.innerText||c.closest('dl')?.querySelector('dt')?.innerText||c.closest('fieldset')?.querySelector('legend')?.innerText||'';
-   return {own,after:clean(after).slice(0,120),before:clean(before).slice(-120),head:clean(head)};
+   return {own,after:clean(after).slice(0,120),before:clean(before).slice(-120),head:clean(head),box:textOf(box).replace(own,'').trim().slice(0,90)};
   }).catch(()=>null):null;
   const ranksIn=t=>[...new Set((String(t||'').replace(/\s/g,'').match(/[1-3]순위/g)||[]))];
   let rankLabel=/^[1-3]순위/.test(String(label||'').replace(/\s/g,''))?String(label):'';
@@ -932,7 +938,7 @@ async function decide(p,info,allowSubmit,practice){
   }
   // Dry runs record which question a radio or select answered (masked), so a
   // choice the applicant never made can be found in the run record.
-  if(config.mode==='dry'&&place&&type!=='checkbox')choiceNote=' · 문항: '+mask([place.head,place.before.slice(-50)].filter(Boolean).join(' / ')).slice(0,90);
+  if(config.mode==='dry'&&place&&type!=='checkbox')choiceNote=' · 문항: '+mask([place.head,place.before.slice(-50)].filter(Boolean).join(' / ')||place.box).slice(0,90);
   if(rankLabel){
    const choice=rankChoice(config.plan,rankLabel,selectedRank,decision.rankRule,decision.rankFact,await pageText(p),config.applicant||{});
    if(choice===false)return {state:'needs_user',message:'신청 순위를 알려 주세요. 해당 공고의 순위 요건을 확인하지 못해 고르지 않았어요.',page:info()};
@@ -943,7 +949,7 @@ async function decide(p,info,allowSubmit,practice){
    const field=[place.own,place.head].filter(Boolean).join(' / ');
    const fact=decision.fact,known=typeof fact==='string'&&config.applicant&&Object.hasOwn(config.applicant,fact)&&config.applicant[fact]!=null;
    if(/순위|소득|배점|가점|자산|무주택\s*기간/.test([field,place.before,place.after].join(' '))&&!/관계/.test(field)&&!known)
-    return {state:'needs_user',message:'신청자 답에 근거가 없어 고르지 않았어요: '+mask(field||place.after||place.before).slice(0,60),page:info()};
+    return {state:'needs_user',message:'신청자 답에 근거가 없어 고르지 않았어요: '+mask(field||place.after||place.before).slice(0,60)+(config.mode==='dry'?' · 주변: '+mask(place.box).slice(0,90):''),page:info()};
   }
  }
  // Route a final button through the same gate even if the model called it a click.
