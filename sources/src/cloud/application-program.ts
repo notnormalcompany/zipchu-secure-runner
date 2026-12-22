@@ -522,6 +522,7 @@ const menuGuide='2. 현재 화면의 lists에 있는 신청 메뉴를 open_list�
 const lhRules=()=>config.site.site!=='lh'||config.mode==='practice'?'':[
  'LH 일반공급의 청약통장 순위가 계획과 공급명에 모두 미지정(해당없음)이고 실제 순위 선택란이 있으면 화면의 해당 공고·지역에 적용되는 순위 안내와 저장된 답을 대조해 판단한다. 명시된 순위는 바꾸지 않는다. 가입기간, 납입 회차, 세대주 등 적용 조건을 모두 확인한다. 1순위 요건이 하나라도 명백히 불충족하고 2순위 요건을 충족할 때만 2순위를 고른다. 정보 부족은 불충족이 아니다. 판단 불가 시 need_user.',
  '순위 선택 동작에 rankRule(근거가 된 화면 문구 원문 6자 이상), rankFact(대조한 신청자 답 키), why(판단 이유)를 포함한다. 선택한 순위: '+(selectedRank||'없음'),
+ '임대 신청순위는 계획 rank가 정한 순위만 고른다. 순위·소득 구간·배점·자산 선택란은 신청자 답에 근거가 있을 때만 고르고 동작에 fact(근거가 된 신청자 답 키)를 넣는다. 근거가 없으면 고르지 말고 need_user로 그 항목 이름을 알린다.',
  memberKeys.length?'등본과 신청서 안내를 대조해 신청 대상 세대원만 입력한다. memberN은 동일세대의 본인 외 한 명이다. 이미 등록된 사람을 중복 추가하지 않는다. 신청자와의 관계는 직접 선택하지 않는다. 관계 선택란이 먼저 보여도 성명을 먼저 입력하면 실행기가 확인된 관계와 생년월일을 같은 사람에게 채운다. 세대원 행을 한 명씩 추가하고 type의 fill로 memberNName(성명), memberNBirth(생년월일 또는 주민번호 앞 6자리)를 사용한다. 주민번호 뒷자리 칸은 앞자리를 넣으면 실행기가 같은 사람 칸에 채우므로 직접 고르거나 입력하지 않는다. 실제 값은 직접 쓰지 않는다. 세대주와의 관계를 신청자와의 관계로 바꾸지 않는다. 관계가 미확인이면 추정 금지. 관계가 없어도 가능한 세대원 필드를 먼저 입력하고, 중간 확인에서 누락된 항목만 보고한다. 실신청은 필수 항목 미확인 시 need_user.':'',
  '세대원 추가란만으로 필수를 추정하지 않는다. 공고와 안내, 기존 등록 행, 검증 문구로 입력 대상과 누락 여부를 확인한다. 모르는 정보는 만들지 않는다. 단순 안내는 읽고 닫는다. 입력내용 확인은 중간 검토이며 최종 제출 버튼과 구별한다.',
  config.mode==='dry'?'검증 중에는 미확인 추가 세대원 정보를 비워 두고 중간 검토로 이동할 수 있다. 허위 확인은 금지한다. 차단 시 실제 오류 문구에서 개인정보를 빼고 reason으로 보고한다.':'실신청에서 필요한 세대원 정보가 빠졌거나 입력 대상이 불분명하면 제출하지 말고 need_user로 필요한 항목을 알린다.'
@@ -903,10 +904,20 @@ async function decide(p,info,allowSubmit,practice){
  const el=obs.frames[target.frame].locator('[data-zipchu-ref="'+target.ref+'"]').first();
  if(config.site.site==='lh'&&!practice&&['check','click','select'].includes(action)){
   const label=action==='select'?decision.option:target.text;
-  if(/^[12]순위$/.test(String(label||"").replace(/\s/g,""))){
+  if(/^[1-3]순위/.test(String(label||"").replace(/\s/g,""))){
    const choice=rankChoice(config.plan,label,selectedRank,decision.rankRule,decision.rankFact,await pageText(p),config.applicant||{});
-   if(choice===false)return {state:'needs_user',message:'신청 순위와 해당 공고의 순위 요건을 확인해 주세요.',page:info()};
+   if(choice===false)return {state:'needs_user',message:'신청 순위를 알려 주세요. 해당 공고의 순위 요건을 확인하지 못해 고르지 않았어요.',page:info()};
    if(choice)selectedRank=choice;
+  }else if(action==='select'||await el.evaluate(e=>(e.control||e).type==='radio').catch(()=>false)){
+   // 순위·소득 구간·배점·자산 choices need a saved answer behind them.
+   const field=await el.evaluate(e=>{
+    const c=e.control||e,row=c.closest('tr,li,dl,fieldset');
+    const head=row&&row.querySelector('th,dt,legend');
+    return [c.title,c.getAttribute('aria-label'),...Array.from(c.labels||[],l=>l.innerText),head?head.innerText:''].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
+   }).catch(()=>'');
+   const fact=decision.fact,known=typeof fact==='string'&&config.applicant&&Object.hasOwn(config.applicant,fact)&&config.applicant[fact]!=null;
+   if(/순위|소득|배점|가점|자산|무주택\s*기간/.test(field)&&!/관계/.test(field)&&!known)
+    return {state:'needs_user',message:'신청자 답에 근거가 없어 고르지 않았어요: '+field.slice(0,40),page:info()};
   }
  }
  // Route a final button through the same gate even if the model called it a click.

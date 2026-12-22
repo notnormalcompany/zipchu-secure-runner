@@ -22,7 +22,7 @@ export const applicationPlanSchema=z.object({
  // What to apply for, in the words the official screens use.
  supply:z.string().min(1).max(60),           // e.g. 일반공급, 신혼부부 특별공급, 무순위, 행복주택 청년
  unitType:z.string().max(60).nullable(),      // e.g. 084.9700A; null when the notice has one type
- rank:z.enum(['1순위','2순위','해당없음']).default('해당없음'),
+ rank:z.enum(['1순위','2순위','3순위','해당없음']).default('해당없음'),
  residence:z.enum(['해당지역','기타지역','해당없음']).default('해당없음'),
  opensOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),closesOn:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
  onlineSlots:z.array(providerSlotSchema).max(100).optional(),

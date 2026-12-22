@@ -1,6 +1,12 @@
 {
 	admin off
 	persist_config off
+	# Every boot issues a fresh certificate inside the TEE. Let's Encrypt caps
+	# the same name at 5 a week, so ZeroSSL (no such cap) takes over when it
+	# refuses; ZeroSSL account keys are generated from this email.
+	email zipchu@zipchu.com
+	cert_issuer acme
+	cert_issuer acme https://acme.zerossl.com/v2/DV90
 }
 
 {$RUNNER_DOMAIN} {

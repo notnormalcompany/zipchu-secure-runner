@@ -32,19 +32,20 @@ export function lhMismatch(text:string,plan:Plan,rank=plan.rank):string|null{
   const labelled=[...normalized.matchAll(/(?:주택형|신청형별)\s*[:：]?\s*(\d+(?:\.\d+)?[A-Z]?)(?![A-Z0-9.])/g)];
   if(!codes.some(matches)||labelled.some(m=>!matches(typeCode(m[1]))))return '주택형';
  }else if(raw&&!flat.includes(compact(raw)))return '주택형';
- if(rank==='해당없음')rank=compact(plan.supply).match(/[12]순위/)?.[0]??rank;
+ if(rank==='해당없음')rank=compact(plan.supply).match(/[1-3]순위/)?.[0]??rank;
  if(rank!=='해당없음'){
-  const ranks=[...text.matchAll(/(?<!\d)([12])\s*순위/g)].map(m=>m[1]+'순위');
+  const ranks=[...text.matchAll(/(?<!\d)([1-3])\s*순위/g)].map(m=>m[1]+'순위');
   if(!ranks.length||ranks.some(r=>r!==rank))return '청약 순위';
  }
  return null;
 }
 export function rankChoice(plan:Plan,label:string,prior:string,rule:unknown,fact:unknown,screen:string,answers:Record<string,unknown>){
- const choice=compact(label).match(/^([12]순위)$/)?.[1];
+ const choice=compact(label).match(/^([1-3]순위)/)?.[1];
  if(!choice)return null;
- const fixed=prior|| (plan.rank==='해당없음'?compact(plan.supply).match(/[12]순위/)?.[0]:plan.rank);
+ const fixed=prior|| (plan.rank==='해당없음'?compact(plan.supply).match(/[1-3]순위/)?.[0]:plan.rank);
  if(fixed)return choice===fixed?choice:false;
- if(!/일반공급/.test(compact(plan.supply)))return null;
+ // Rental 신청순위 (수급·소득) has no saved answer to weigh: ask, never guess.
+ if(!/일반공급/.test(compact(plan.supply))||choice==='3순위')return false;
  if(typeof rule!=='string'||compact(rule).length<6||!compact(screen).includes(compact(rule))||
     typeof fact!=='string'||!Object.hasOwn(answers,fact)||answers[fact]==null)return false;
  return choice;
