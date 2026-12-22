@@ -5,7 +5,9 @@ export const financialAuthDriver=String.raw`
 export function createFinancialDriver({current,waitForImages,dialog,budget=35000}){
  let loginSubmitted=false,pinAttempted=false,pinAt=0,certificateSelected=false,autoConnectionSet=false,smsChosen=false;
  const filled=new Set();
- const reply=(status,reason,code)=>({status,pinAttempted,...(reason?{reason}:{}),...(code?{code}:{})});
+ const reply=(status,reason,code,detail)=>({status,pinAttempted,...(reason?{reason}:{}),...(code?{code}:{}),...(detail?{detail}:{})});
+ // Where a first cloud connection stopped (fixed words, never a value).
+ const cloud=detail=>reply('waiting','cloud_connection',undefined,detail);
  async function unique(locator){return await locator.count()===1&&await locator.isVisible();}
  // First 금융인증 cloud connection, read from fincert-ui.js and checked on the
  // live 4user.yeskey.or.kr screen (2026-11-22): one form whose input packs
@@ -35,9 +37,10 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
    let code=null;
    for(let i=0,n=await shown.count();i<n&&!code;i++)code=(await shown.nth(i).innerText().catch(()=>'')).replace(/\D/g,'')||null;
    code??=text.match(/답장해\s*주세요\s*(?:[^0-9]{0,40}?)(\d{2,4})(?!\d)/)?.[1]??null;
-   return code&&/^\d{2,4}$/.test(code)?reply('waiting','sms_reply',code):reply('waiting','cloud_connection');
+   return code&&/^\d{2,4}$/.test(code)?reply('waiting','sms_reply',code):cloud('reply_code_missing');
   }
-  if(/올바르게 입력|맞지 않습니다|가입된 내역이 있습니다|해외전화번호/.test(text))return reply('waiting','cloud_connection');
+  const refused=text.match(/올바르게 입력|맞지 않습니다|가입된 내역이 있습니다|해외전화번호/);
+  if(refused)return cloud('provider:'+refused[0].replace(/\s/g,''));
   const steps=[['phone','CLOUD_ID_2',/휴대폰/,()=>c.phone],['birth','CLOUD_ID_3',/생년월일/,()=>birth(c.residentNumber)],['name','CLOUD_ID_1',/이름/,()=>c.name]];
   let acted=false,seen=false;
   for(const [key,id,pattern,value] of steps){
@@ -45,7 +48,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
    seen=true;
    const current=await input.inputValue();
    if(current){if(filled.has(key))continue;return reply('waiting','user_input');}
-   if(filled.has(key))return reply('waiting','cloud_connection');
+   if(filled.has(key))return cloud('field_emptied:'+key);
    if(!c)return {need:'cloud',frame:f};
    filled.add(key);acted=true;
    await input.fill(value(),{timeout:2000});
@@ -64,7 +67,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
   // Nothing left to type: a plain "다음" may still be needed on other layouts.
   const next=await button(f,/^\s*(다음|확인)\s*$/);
   if(next&&!smsChosen){await next.click({timeout:2000});return reply('progress');}
-  return reply('waiting','cloud_connection');
+  return cloud(smsChosen?'sms_no_reply_screen':'no_next_step');
  }
  // "다음부터 본인인증 생략하기": set once under the stored connection consent;
  // a user's later manual change is never overwritten.
@@ -171,7 +174,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
     certificateSelected=true;await cards.click({timeout:2000});return reply('progress');
    }
    if(!contactMissing){const step=await cloudConnection(f,null);if(step)return step;}
-   if(await f.locator('#__fincert_root__').count())return reply('waiting','cloud_connection');
+   if(await f.locator('#__fincert_root__').count())return cloud(contactMissing?'contact_missing':'unknown_form');
   }
   const u=new URL(p.url());
   const login=loginPages.find(l=>u.origin===l.origin&&u.pathname.replace(/\/$/,'')===l.path);
@@ -209,8 +212,8 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
    return reply('progress');
   }
   if(target.need==='cloud'){
-   if(!c.phone||!c.name){contactMissing=true;return reply('waiting','cloud_connection');}
-   return await cloudConnection(target.frame,c)??reply('waiting','cloud_connection');
+   if(!c.phone||!c.name){contactMissing=true;return cloud('contact_missing');}
+   return await cloudConnection(target.frame,c)??cloud('form_gone');
   }
   const {login,plain}=target;
   const front=p.locator(login.front),back=p.locator(login.back);

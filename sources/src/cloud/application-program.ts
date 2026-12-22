@@ -718,7 +718,7 @@ async function step({allowSubmit,practice}){
   if(r.status==='blocked')return {state:'needs_user',message:r.reason==='pin_rejected'?'금융인증서 비밀번호가 맞지 않아요.':'금융인증서 결과를 확인하지 못했어요.',page:info()};
   if(r.reason==='user_input'||r.reason==='certificate_selection')return {state:'needs_user',message:r.reason==='certificate_selection'?'금융인증서를 골라야 해요.':'금융인증서 화면에 직접 입력한 값이 있어요.',page:info()};
   // Still loading (each inspect already waits up to 8 s for the keypad).
-  if(++stuck[phase]>=20)return {state:'needs_user',message:'금융인증서 화면에서 더 진행하지 못했어요.',page:info()};
+  if(++stuck[phase]>=20)return {state:'needs_user',message:r.reason==='cloud_connection'?'금융인증서 첫 연결(휴대폰 문자 확인)에서 더 진행하지 못했어요.':'금융인증서 화면에서 더 진행하지 못했어요.',page:info()};
   await p.waitForTimeout(1500);return {state:'progress',message:'금융인증서 화면을 기다려요',page:info()};
  }
  // GH sometimes redirects a successful direct login to /login/null.
@@ -901,23 +901,57 @@ async function decide(p,info,allowSubmit,practice){
  if(action==='scroll'){const vp=p.viewportSize()||{width:390,height:760};await p.mouse.move(vp.width/2,vp.height/2);const dy=Math.max(-1500,Math.min(1500,Number(decision.dy)||600));const before=await p.evaluate(()=>scrollY);await p.mouse.wheel(0,dy);await new Promise(resolve=>setTimeout(resolve,350));const after=await p.evaluate(()=>scrollY);trace.push({action:'scrolled',dy:after-before,atBottom:await p.evaluate(()=>scrollY+innerHeight>=document.documentElement.scrollHeight-2)});return {state:'progress',message:why,page:info()};}
  const target=obs.elements.find(e=>e.ref===Number(decision.ref));
  if(!target)return {state:'progress',message:'대상을 찾지 못함',page:info()};
+ let choiceNote='';
  const el=obs.frames[target.frame].locator('[data-zipchu-ref="'+target.ref+'"]').first();
  if(config.site.site==='lh'&&!practice&&['check','click','select'].includes(action)){
   const label=action==='select'?decision.option:target.text;
-  if(/^[1-3]순위/.test(String(label||"").replace(/\s/g,""))){
-   const choice=rankChoice(config.plan,label,selectedRank,decision.rankRule,decision.rankFact,await pageText(p),config.applicant||{});
+  const type=action==='select'?'select':await el.evaluate(e=>(e.control||e).type||'').catch(()=>'');
+  const control=['select','radio','checkbox'].includes(type);
+  // Where a choice sits: its own label, the text right before and after it
+  // (up to the neighbouring control), and the row heading. LH writes a rank
+  // as "3순위" in any of these and the criteria ("아래 소득 및 자산기준을
+  // 충족하는 자") in another, so a rank is read from the nearest one.
+  const place=control?await el.evaluate(e=>{
+   const c=e.control||e,clean=t=>String(t||'').replace(/\s+/g,' ').trim();
+   const own=clean([c.title,c.getAttribute('aria-label'),...Array.from(c.labels||[],l=>l.innerText)].join(' '));
+   const box=c.closest('td,li,dd,fieldset')||c.parentElement;
+   let before='',after='',seen=false;
+   const walk=document.createTreeWalker(box,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+   for(let n=walk.currentNode;n;n=walk.nextNode()){
+    if(n===c){seen=true;continue;}
+    if(n.nodeType===1&&n.matches('input:not([type=hidden]),select,textarea')){if(seen)break;before='';continue;}
+    if(n.nodeType===3){if(seen)after+=n.textContent;else before+=n.textContent;}
+   }
+   const head=c.closest('tr')?.querySelector('th')?.innerText||c.closest('dl')?.querySelector('dt')?.innerText||c.closest('fieldset')?.querySelector('legend')?.innerText||'';
+   return {own,after:clean(after).slice(0,120),before:clean(before).slice(-120),head:clean(head)};
+  }).catch(()=>null):null;
+  const ranksIn=t=>[...new Set((String(t||'').replace(/\s/g,'').match(/[1-3]순위/g)||[]))];
+  let rankLabel=/^[1-3]순위/.test(String(label||'').replace(/\s/g,''))?String(label):'';
+  if(!rankLabel&&place){
+   const one=t=>{const r=ranksIn(t);return r.length===1?r[0]:r.length?null:'';};
+   // The rank written closest to the control wins: the last one before it
+   // or the first one after it, whichever is nearer.
+   const near=()=>{
+    const b=[...place.before.matchAll(/([1-3])\s*순위/g)].pop(),a=place.after.match(/([1-3])\s*순위/);
+    const db=b?place.before.length-b.index:Infinity,da=a?a.index:Infinity;
+    return db===Infinity&&da===Infinity?'':(db<=da?b[1]:a[1])+'순위';
+   };
+   for(const pick of [()=>one(place.own),()=>action==='select'?one(label):'',near,()=>one(place.head)]){const r=pick();if(r===null)break;if(r){rankLabel=r;break;}}
+  }
+  // Dry runs record which question a radio or select answered (masked), so a
+  // choice the applicant never made can be found in the run record.
+  if(config.mode==='dry'&&place&&type!=='checkbox')choiceNote=' · 문항: '+mask([place.head,place.before.slice(-50)].filter(Boolean).join(' / ')).slice(0,90);
+  if(rankLabel){
+   const choice=rankChoice(config.plan,rankLabel,selectedRank,decision.rankRule,decision.rankFact,await pageText(p),config.applicant||{});
    if(choice===false)return {state:'needs_user',message:'신청 순위를 알려 주세요. 해당 공고의 순위 요건을 확인하지 못해 고르지 않았어요.',page:info()};
    if(choice)selectedRank=choice;
-  }else if(action==='select'||await el.evaluate(e=>(e.control||e).type==='radio').catch(()=>false)){
-   // 순위·소득 구간·배점·자산 choices need a saved answer behind them.
-   const field=await el.evaluate(e=>{
-    const c=e.control||e,row=c.closest('tr,li,dl,fieldset');
-    const head=row&&row.querySelector('th,dt,legend');
-    return [c.title,c.getAttribute('aria-label'),...Array.from(c.labels||[],l=>l.innerText),head?head.innerText:''].filter(Boolean).join(' ').replace(/\s+/g,' ').trim();
-   }).catch(()=>'');
+  }else if(place&&type!=='checkbox'){
+   // 순위·소득 구간·배점·자산 choices need a saved answer behind them
+   // (a checkbox is a consent or notice, never a bracket).
+   const field=[place.own,place.head].filter(Boolean).join(' / ');
    const fact=decision.fact,known=typeof fact==='string'&&config.applicant&&Object.hasOwn(config.applicant,fact)&&config.applicant[fact]!=null;
-   if(/순위|소득|배점|가점|자산|무주택\s*기간/.test(field)&&!/관계/.test(field)&&!known)
-    return {state:'needs_user',message:'신청자 답에 근거가 없어 고르지 않았어요: '+field.slice(0,40),page:info()};
+   if(/순위|소득|배점|가점|자산|무주택\s*기간/.test([field,place.before,place.after].join(' '))&&!/관계/.test(field)&&!known)
+    return {state:'needs_user',message:'신청자 답에 근거가 없어 고르지 않았어요: '+mask(field||place.after||place.before).slice(0,60),page:info()};
   }
  }
  // Route a final button through the same gate even if the model called it a click.
@@ -1037,7 +1071,7 @@ async function decide(p,info,allowSubmit,practice){
  await p.waitForLoadState('domcontentloaded',{timeout:10000}).catch(()=>{});
  // The address popup may close synchronously after copying its result.
  await new Promise(resolve=>setTimeout(resolve,900));
- return {state:'progress',message:why,page:info()};
+ return {state:'progress',message:why+choiceNote,page:info()};
 }
 async function view(){
  if(dialog)return {image:'',dialog:mask(dialog.message()).slice(0,300)};
