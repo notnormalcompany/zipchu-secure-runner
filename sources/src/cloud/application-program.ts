@@ -199,10 +199,13 @@ async function chooseRelation(scope,which,words,self){
     const inputs=[...(row?.querySelectorAll('input:not([type=hidden],[type=password],[type=radio],[type=checkbox],[type=button],[type=submit])')||[])].filter(i=>i.getClientRects().length);
     mine=!!row&&inputs.length>0&&inputs.every(i=>i.value&&!names.includes(i.value))&&!names.some(n=>row.innerText.includes(n));
    }
-   found.push({s,mine});
+   // LH names the applicant's own box outright ("본인-세대주와의관계선택").
+   found.push({s,mine,own:/^본인[-_·]?/.test(label)&&!names.some(n=>(s.closest('tr,li')||s.parentElement?.parentElement)?.innerText.includes(n))});
   }
   let s;
-  if(self){if(!found[0]?.mine||found.filter(f=>f.mine).length!==1)return {miss:'본인 행 없음'};s=found[0].s;}
+  const owned=found.filter(f=>f.own);
+  if(self&&owned.length===1)s=owned[0].s;
+  else if(self){if(!found[0]?.mine||found.filter(f=>f.mine).length!==1)return {miss:'본인 행 없음 ('+found.length+'칸, 본인 '+found.filter(f=>f.mine).length+')'};s=found[0].s;}
   else{if(found.length!==1)return found.length?{miss:'여러 칸'}:null;s=found[0].s;}
   if(s.value&&!/선택/.test(s.selectedOptions[0]?.text||''))return {set:true};
   const list=[...s.options].map(o=>o.text.trim()).join('/').slice(0,80);
