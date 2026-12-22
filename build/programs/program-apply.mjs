@@ -165,69 +165,76 @@ async function fillMemberResident(front,key){
  }catch{return 'failed';}
  finally{await box.evaluate(e=>e.removeAttribute('data-zipchu-resident')).catch(()=>{});}
 }
-// LH lists the applicant first, name and number already set by the site.
-// Only that row gets 본인: the first relation row, fully filled before any
-// member was typed, holding none of the members' names, and the only such row.
-async function fillApplicantRelation(scope){
+// Confirmed relations only, in the form's own words. which: 'applicant' for
+// 신청자와의 관계, 'head' for 세대주와의 관계. self: the applicant's own row,
+// the first such select, fully filled by the site, holding none of the
+// members' names, and the only such row.
+async function chooseRelation(scope,which,words,self){
+ if(!words.length)return null;
  const names=memberKeys.filter(k=>k.endsWith('Name')).map(k=>fill[k]).filter(Boolean);
- const index=await scope.evaluate((t,names)=>{
-  for(const x of document.querySelectorAll('[data-zipchu-self]'))x.removeAttribute('data-zipchu-self');
+ const r=await scope.evaluate((t,{which,words,names,self})=>{
+  for(const x of document.querySelectorAll('[data-zipchu-relation]'))x.removeAttribute('data-zipchu-relation');
+  const re=which==='head'?/세대주(와|과)의?관계/:/신청(인|자)(와|과)의?관계/;
   const found=[];
   for(const s of t.querySelectorAll('select')){
    if(!s.getClientRects().length||s.disabled)continue;
    const header=s.closest('table')?.querySelector('thead tr:last-child')?.cells[s.closest('td')?.cellIndex]?.innerText;
    const label=[s.title,s.getAttribute('aria-label'),header,...Array.from(s.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
-   if(!/신청(인|자)(와|과)의?관계/.test(label)||/세대주/.test(label))continue;
-   const row=s.closest('tr');if(!row)continue;
-   const inputs=[...row.querySelectorAll('input:not([type=hidden])')].filter(i=>i.getClientRects().length);
-   found.push({s,self:inputs.every(i=>i.value&&!names.includes(i.value))&&!names.some(n=>row.innerText.includes(n))});
+   if(!re.test(label)||which==='applicant'&&/세대주/.test(label))continue;
+   let mine=true;
+   if(self){
+    const row=s.closest('tr,li')||s.parentElement?.parentElement;
+    const inputs=[...(row?.querySelectorAll('input:not([type=hidden])')||[])].filter(i=>i.getClientRects().length);
+    mine=!!row&&inputs.length>0&&inputs.every(i=>i.value&&!names.includes(i.value))&&!names.some(n=>row.innerText.includes(n));
+   }
+   found.push({s,mine});
   }
-  // The first relation row, filled by the site before anyone typed, none of the members.
-  if(!found[0]?.self||found.filter(f=>f.self).length!==1)return -1;
-  const s=found[0].s;
-  if(s.value&&!/선택/.test(s.selectedOptions[0]?.text||''))return -2;
-  const own=[...s.options].filter(o=>!o.disabled&&o.value&&o.text.replace(/\s/g,'')==='본인');
-  if(own.length!==1)return -1;
-  s.setAttribute('data-zipchu-self','1');
-  return own[0].index;
- },names).catch(()=>-1);
- if(index===-2)return 'set';
- if(index<0)return null;
- const s=scope.locator('[data-zipchu-self="1"]');
- try{await s.selectOption({index},{timeout:3000});return 'set';}catch{return null;}
- finally{await s.evaluate(e=>e.removeAttribute('data-zipchu-self')).catch(()=>{});}
+  let s;
+  if(self){if(!found[0]?.mine||found.filter(f=>f.mine).length!==1)return {miss:'본인 행 없음'};s=found[0].s;}
+  else{if(found.length!==1)return found.length?{miss:'여러 칸'}:null;s=found[0].s;}
+  if(s.value&&!/선택/.test(s.selectedOptions[0]?.text||''))return {set:true};
+  const list=[...s.options].map(o=>o.text.trim()).join('/').slice(0,80);
+  for(const word of words){
+   const matches=[...s.options].filter(o=>!o.disabled&&o.value&&o.text.replace(/\s/g,'')===word);
+   if(matches.length===1){s.setAttribute('data-zipchu-relation','1');return {index:matches[0].index};}
+   if(matches.length>1)return {miss:'옵션 '+list};
+  }
+  return {miss:'옵션 '+list};
+ },{which,words,names,self}).catch(()=>({miss:'error'}));
+ if(!r)return null;
+ if(r.set)return 'set';
+ if(r.index===undefined)return r.miss;
+ const box=scope.locator('[data-zipchu-relation="1"]');
+ try{await box.selectOption({index:r.index},{timeout:3000});return 'set';}catch{return 'failed';}
+ finally{await box.evaluate(e=>e.removeAttribute('data-zipchu-relation')).catch(()=>{});}
+}
+// 부모 ↔ 부·모 and 자녀 ↔ 자·녀 only through the 뒷자리 성별 digit;
+// 직계존속·직계비속 are the legal words for the same confirmed relation.
+function kinWords(relation,back){
+ const male=back?Number(back[0])%2===1:null;
+ if(relation==='세대주')return ['본인','세대주'];
+ if(relation==='부모')return ['부모',...(male===null?[]:[male?'부':'모']),'직계존속'];
+ if(/^(부|모)$/.test(relation))return [relation,'부모','직계존속'];
+ if(relation==='자녀')return ['자녀',...(male===null?[]:[male?'자':'녀']),'직계비속'];
+ if(/^(자|녀)$/.test(relation))return [relation,'자녀','직계비속'];
+ if(relation==='배우자')return ['배우자'];
+ return [];
+}
+async function fillApplicantRelation(scope){
+ const head=String(config.applicant?.self||'').match(/세대주 기준 (세대주|배우자|자녀|부모)$/)?.[1];
+ const own=await chooseRelation(scope,'applicant',['본인'],true);
+ const headSet=head?await chooseRelation(scope,'head',kinWords(head,null),true):null;
+ return own==='set'||headSet==='set'?'set':null;
 }
 async function fillMemberRelation(row,key){
  const answer=String(config.applicant?.[key.slice(0,-4)]||'');
  const relation=answer.match(/신청자와의 관계 (부모|부|모|배우자|자녀)$/)?.[1];
- if(!relation)return;
+ const head=answer.match(/세대주 기준 (세대주|배우자|자녀|자|녀|부|모),/)?.[1];
  const back=residents[key.slice(0,-4)+'Resident'];
- const sex=back?(Number(back[0])%2?'부':'모'):null;
- // 직계존속·직계비속 are the legal words for the same confirmed relation.
- const words=relation==='부모'?['부모',...(sex?[sex]:[]),'직계존속']:/^(부|모)$/.test(relation)?[relation,'부모','직계존속']:relation==='자녀'?['자녀','자','직계비속']:[relation];
- const options=row.locator('select:visible:enabled');
- const choices=[],seen=[];
- for(const select of await options.all()){
-  const choice=await select.evaluate((s,relation)=>{
-   const header=s.closest('table')?.querySelector('thead tr:last-child')?.cells[s.closest('td')?.cellIndex]?.innerText;
-   const label=[s.title,s.getAttribute('aria-label'),header,...Array.from(s.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
-   const list=[...s.options].map(o=>o.text.trim()).join('/').slice(0,80);
-   if(!/신청(인|자)(와|과)의?관계/.test(label)||/세대주/.test(label))return {skip:label.slice(0,16)};
-   if(s.value&&!/선택/.test(s.selectedOptions[0]?.text||''))return {set:true};
-   // The form's own word first; 부모 ↔ 부·모 only through the 뒷자리 성별 digit.
-   for(const word of relation){
-    const matches=[...s.options].filter(o=>!o.disabled&&o.value&&o.text.trim().replace(/\s/g,'')===word);
-    if(matches.length===1)return {index:matches[0].index};
-    if(matches.length>1)return {list};
-   }
-   return {list};
-  },words).catch(()=>({skip:'error'}));
-  if(choice.set)return 'set';
-  if(choice.index!==undefined)choices.push({select,choice:choice.index});
-  else seen.push(choice.list?'옵션 '+choice.list:'다른 칸 '+choice.skip);
- }
- if(choices.length===1){await choices[0].select.selectOption({index:choices[0].choice},{timeout:3000});return 'set';}
- return (choices.length>1?'여러 칸':'못 고름')+' · '+seen.join(' ; ').slice(0,200);
+ const headSet=head?await chooseRelation(row,'head',kinWords(head,back),false):null;
+ if(!relation)return headSet==='set'?'set':undefined;
+ const own=await chooseRelation(row,'applicant',kinWords(relation,back),false);
+ return own===null?(headSet==='set'?'set':'못 고름 · 칸 없음'):own;
 }
 const hosts=new Set([...config.site.hosts,'4user.yeskey.or.kr','cert.yeskey.or.kr']);
 const allowed=raw=>{try{const u=new URL(raw);return u.protocol==='https:'&&(hosts.has(u.hostname)||u.hostname.endsWith('.yeskey.or.kr'));}catch{return false;}};
@@ -959,7 +966,7 @@ async function decide(p,info,allowSubmit,practice){
     const values=await el.evaluate(s=>[...(s.closest('tr')?.querySelectorAll('input')||[])].map(i=>i.value)).catch(()=>[]);
     const key=names.find(k=>values.includes(fill[k]));
     const rel=key?await fillMemberRelation(el.locator('xpath=ancestor::tr[1]'),key):null;
-    const self=key?null:await fillApplicantRelation(el.locator('xpath=ancestor::table[1]'));
+    const self=key?null:await fillApplicantRelation(el.locator('xpath=ancestor::body'));
     if(self==='set')return {state:'progress',message:'신청자 본인 관계 확인',page:info()};
     return {state:'progress',message:rel==='set'?'신청자와의 관계 선택 확인':key?'신청자와의 관계는 확인된 관계만 자동으로 선택해요 · '+(rel||'확인된 관계 없음'):'신청자와의 관계는 성명 입력 후 확인된 관계만 자동으로 선택합니다. 성명부터 입력하세요.',page:info()};
    }
@@ -994,8 +1001,8 @@ async function decide(p,info,allowSubmit,practice){
       // Birth and 뒷자리 first: some forms open the relation list only after them.
       const born=await fillMemberBirth(row,key);
       const rel=await fillMemberRelation(row,key);
-      const self=await fillApplicantRelation(row.locator('xpath=ancestor-or-self::table[1]'));
-      const relNote=(rel===undefined?'':rel==='set'?' · 신청자와의 관계 선택 확인':' · 신청자와의 관계 '+rel)+(self==='set'?' · 신청자 본인 관계 확인':'');
+      const self=await fillApplicantRelation(row.locator('xpath=ancestor::body'));
+      const relNote=(rel===undefined?'':rel==='set'?' · 세대원 관계 선택 확인':' · 세대원 관계 '+rel)+(self==='set'?' · 신청자 본인 관계 확인':'');
       if(born)return {state:'progress',message:'세대원 성명 입력 확인 · 세대원 생년월일 입력 확인'+(memberFilled.has(key.slice(0,-4)+'Resident')?' · 세대원 주민등록번호 뒷자리 입력 확인':'')+relNote,page:info()};
       if(relNote)return {state:'progress',message:'세대원 성명 입력 확인'+relNote,page:info()};
      }
