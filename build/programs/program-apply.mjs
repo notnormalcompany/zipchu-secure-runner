@@ -1017,7 +1017,7 @@ async function decide(p,info,allowSubmit,practice){
    if(inputCheck&&r==='dialog')reviewDialog=dialog;
    if(r==='failed'){trace.push({action:'failed',control:target.text,kind:target.kind});return {state:'progress',message:'동작 실패 · '+action+' '+target.kind+' '+String(target.text||'').slice(0,40),page:info()};}if(r==='dialog')return {state:'progress',message:'안내 창이 떴어요',page:info()};}
   else if(action==='select'){
-   if(config.site.site==='lh'&&memberKeys.length&&await el.evaluate(s=>{
+   if(config.site.site==='lh'&&(memberKeys.length||config.applicant?.self)&&await el.evaluate(s=>{
     const labels=[s.title,s.getAttribute('aria-label'),...Array.from(s.labels||[],l=>l.innerText)].join('').replace(/\s/g,'');
     const options=Array.from(s.options||[],o=>o.text.trim());
     return /신청(인|자)(와|과)의?관계/.test(labels)||options.includes('부')&&options.includes('모');

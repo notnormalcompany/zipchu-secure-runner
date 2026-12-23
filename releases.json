@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:30c6146621d4f6480b89641b0a55fdf3f7ba90714683dd1458e50cc95cb6831f",
+  "release": "2727a76ccea4",
+  "publishedAt": "2026-12-23T04:22:08.451Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/2727a76ccea4",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "LH 3순위처럼 본인만 검증하는 신청서에서도 본인 행 세대주와의 관계를 등본대로 고름"
+ },
+ {
   "digest": "sha256:c73f4abf4cee592a2a7f7c9d74fe4a6378c80b5f64557a5be40d987e9422de31",
   "release": "3dc0cf03247a",
   "publishedAt": "2026-12-22T12:53:09.004Z",

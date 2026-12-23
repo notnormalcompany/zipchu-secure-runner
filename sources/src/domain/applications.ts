@@ -84,6 +84,29 @@ export function applicantAnswers(h:Household):Record<string,string|number>{
  };
  return Object.fromEntries(Object.entries(out).filter(([,v])=>v!==undefined)) as Record<string,string|number>;
 }
+// Questions only some notices ask (e.g. 매입임대의 월평균 합산소득 금액) are not
+// household fields: the run stops naming the item, 집츄 asks in the chat, and the
+// answer is a memory line "신청서 답: 항목 = 값" that later runs read here.
+export const answerMemoryPrefix='신청서 답:';
+export function rememberedAnswers(memories:string[]):Record<string,string>{
+ const out:Record<string,string>={};
+ for(const m of memories){const v=m.match(/^신청서 답:\s*([^=]+?)\s*=\s*(.+)$/);if(v)out[v[1]]=v[2].trim();}
+ return out;
+}
+// The item a stopped run needs the person to answer; null for any other stop.
+export function neededAnswer(message:string|null|undefined):string|null{
+ const m=message?.match(/^답 필요:\s*(.+)$/);
+ return m?m[1].trim().slice(0,280)||null:null;
+}
+// Whose income and assets the notice checks for the planned rank. 청년 매입임대
+// 3순위 looks at the applicant alone; 2순위 at the applicant and the parents.
+// Read from the notice's own criteria; anything unclear keeps the household.
+export function selfOnlyCheck(rank:string,eligibility:{group:string;summary:string}[]):boolean{
+ if(rank==='해당없음')return false;
+ const mine=eligibility.filter(e=>e.group.replace(/\s/g,'').includes(rank));
+ return mine.length>0&&mine.every(e=>/본인(?:의)?\s*월평균\s*소득/.test(e.summary)&&!/부모|배우자/.test(e.summary));
+}
+export const selfOnlyAnswers:Record<string,string|number>={'소득·자산 검증대상':'본인만. 부모·세대원은 검증대상에 추가하지 않음','소득·자산 검증대상 가구원 수':1};
 // Values typed into contact fields by the program, never shown to the model.
 export function applicantFill(h:Household):Record<string,string>{
  const out:Record<string,string>={};
