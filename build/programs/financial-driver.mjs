@@ -1,10 +1,24 @@
 
 export function createFinancialDriver({current,waitForImages,dialog,budget=35000}){
- let loginSubmitted=false,pinAttempted=false,pinAt=0,certificateSelected=false,autoConnectionSet=false,smsChosen=false;
+ let loginSubmitted=false,pinAttempted=false,pinAt=0,certificateSelected=false,autoConnectionSet=false,smsChosen=false,refusal=null;
  const filled=new Set();
  const reply=(status,reason,code,detail)=>({status,pinAttempted,...(reason?{reason}:{}),...(code?{code}:{}),...(detail?{detail}:{})});
  // Where a first cloud connection stopped (fixed words, never a value).
  const cloud=detail=>reply('waiting','cloud_connection',undefined,detail);
+ // What the provider says in a popup over the form (texts from fincert-ui.js, read
+ // 2026-12-23). Each one ends this try: the popup is never confirmed here, because
+ // "가입된 내역이 있습니다 … 계속 진행하시면 이전 가입정보 및 인증서가 삭제됩니다" is
+ // confirmed by the same button. The first one seen is kept, so the true reason
+ // survives a popup that goes away.
+ const refusals=[
+  ['certificate_not_found',/휴대폰번호를 다시 확인해\s*주세요/],
+  ['existing_member',/가입된 내역이 있습니다|이전 가입정보 및 인증서가 삭제/],
+  ['identity_mismatch',/인증서 신청자 정보와 일치\s*하지 않습니다/],
+  ['macro_wait',/매크로 방지를 위해/],
+  ['code_expired',/입력시간이 초과/],
+  ['provider_error',/(클라우드 연결|인증) 중 오류가 발생/],
+  ['contact_rejected',/올바르게 입력|맞지 않습니다|해외전화번호/],
+ ];
  async function unique(locator){return await locator.count()===1&&await locator.isVisible();}
  // First 금융인증 cloud connection, read from fincert-ui.js and checked on the
  // live 4user.yeskey.or.kr screen (2026-11-22): one form whose input packs
@@ -29,6 +43,9 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
  function birth(rn){const d=rn[6],century='1256'.includes(d)?'19':'3478'.includes(d)?'20':'18';return century+rn.slice(0,6);}
  async function cloudConnection(f,c){
   const text=(await f.locator('body').innerText({timeout:2000}).catch(()=>'')).replace(/\s+/g,' ');
+  // A popup lies over the reply screen too (its time ran out), so it is read first.
+  refusal??=refusals.find(([,seen])=>seen.test(text))?.[0]??null;
+  if(refusal)return cloud(refusal);
   if(/답장해\s*주세요/.test(text)){
    const shown=f.locator('.code_confirm_number:visible');
    let code=null;
@@ -36,8 +53,6 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
    code??=text.match(/답장해\s*주세요\s*(?:[^0-9]{0,40}?)(\d{2,4})(?!\d)/)?.[1]??null;
    return code&&/^\d{2,4}$/.test(code)?reply('waiting','sms_reply',code):cloud('reply_code_missing');
   }
-  const refused=text.match(/올바르게 입력|맞지 않습니다|가입된 내역이 있습니다|해외전화번호/);
-  if(refused)return cloud('provider:'+refused[0].replace(/\s/g,''));
   const steps=[['phone','CLOUD_ID_2',/휴대폰/,()=>c.phone],['birth','CLOUD_ID_3',/생년월일/,()=>birth(c.residentNumber)],['name','CLOUD_ID_1',/이름/,()=>c.name]];
   let acted=false,seen=false;
   for(const [key,id,pattern,value] of steps){
@@ -239,7 +254,7 @@ export function createFinancialDriver({current,waitForImages,dialog,budget=35000
   }
   return reply('progress');
  }
- const transient=r=>r.status==='progress'||(r.status==='waiting'&&['unsupported_screen','cloud_connection'].includes(r.reason));
+ const transient=r=>!refusal&&(r.status==='progress'||(r.status==='waiting'&&['unsupported_screen','cloud_connection'].includes(r.reason)));
  // One decrypted secret carries the whole sign-in: resident number → the
  // 금융인증서 window → cloud-connection fields → PIN, waiting between screens.
  // Returns once the PIN is in (with its quick outcome), or at a screen that

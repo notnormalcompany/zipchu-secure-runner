@@ -98,6 +98,16 @@ export function neededAnswer(message:string|null|undefined):string|null{
  const m=message?.match(/^답 필요:\s*(.+)$/);
  return m?m[1].trim().slice(0,280)||null:null;
 }
+// "주택형 마감: 084.9700A, 101.0000" (or "주택형 마감: 없음"): the planned 주택형 no longer takes
+// applications (1순위에서 마감 등) and these on the same screen still do. Reported by the application
+// program; every name is checked against the notice before it is used. null for any other stop.
+export function closedUnitStop(message:string|null|undefined):{open:string[]}|null{
+ const m=message?.match(/^주택형 마감:\s*(.+)$/);
+ return m?{open:m[1].split(',').map(t=>t.trim()).filter(t=>/^[0-9A-Za-z.\-]{2,14}$/.test(t))}:null;
+}
+export const unitKey=(t:string)=>t.replace(/\s/g,'').replace(/^0+/,'').toUpperCase();
+// 청약홈 주택형 as people say it: 084.9700A → 84A형. Others stay as the notice writes them.
+export const unitWords=(t:string|null|undefined)=>{if(!t)return '';const v=t.replace(/^0+/,'').replace(/\.\d+/,'');return /^\d+[A-Z]?$/.test(v)?`${v}형`:t;};
 // Whose income and assets the notice checks for the planned rank. 청년 매입임대
 // 3순위 looks at the applicant alone; 2순위 at the applicant and the parents.
 // Read from the notice's own criteria; anything unclear keeps the household.
@@ -107,6 +117,12 @@ export function selfOnlyCheck(rank:string,eligibility:{group:string;summary:stri
  return mine.length>0&&mine.every(e=>/본인(?:의)?\s*월평균\s*소득/.test(e.summary)&&!/부모|배우자/.test(e.summary));
 }
 export const selfOnlyAnswers:Record<string,string|number>={'소득·자산 검증대상':'본인만. 부모·세대원은 검증대상에 추가하지 않음','소득·자산 검증대상 가구원 수':1};
+// 부모 무주택 배점: known only when both parents are on the applicant's own 등본
+// and the whole household owns no home. One parent elsewhere stays a question.
+export function parentsHomeless(h:Household,members:Record<string,string>|undefined):Record<string,string>{
+ const parents=Object.entries(members??{}).filter(([k,v])=>/^member\d+$/.test(k)&&/신청자와의 관계 (부모|부|모)$/.test(v)).length;
+ return h.householdHomeless===true&&parents===2?{'부모 무주택 여부':'예(부모 두 분 모두 같은 세대, 세대 전원 무주택)'}:{};
+}
 // Values typed into contact fields by the program, never shown to the model.
 export function applicantFill(h:Household):Record<string,string>{
  const out:Record<string,string>={};
@@ -166,7 +182,7 @@ export const siteGuides:Record<ApplicationSite,SiteGuide>={
    '재공급(se=06)은 일반공급도 순위나 해당·기타지역을 고르지 않는다. 특별공급은 계획에 적힌 세부 유형과 주택형만 선택한다. 확인할 수 없는 자격은 추정하지 않고 need_user로 중단한다.',
    '4. 공급유형을 계획의 supply로 고른다(특별공급이면 해당 유형, 일반공급에 순위가 있으면 1순위/2순위와 해당지역/기타지역).',
    '5. 개인정보 수집·이용, 유의사항 동의 체크를 한다. 신청자 정보(주소·연락처)는 이미 채워진 값을 그대로 두고, 비어 있으면 fill 키로 채운다.',
-   '6. 주택형은 계획의 unitType과 같은 것을 고른다. 청약자격 확인(장기복무군인·거주지·전입일·주택소유·당첨이력·청약통장) 질문은 신청자 답대로 고른다.',
+   '6. 주택형은 계획의 unitType과 같은 것을 고른다. 그 주택형이 접수마감(예: 1순위 접수마감)이라 고를 수 없으면 다른 주택형을 고르지 말고 need_user에 reason과 함께 openUnits로 같은 화면에서 지금 선택할 수 있는 주택형을 화면 표기 그대로 모두 적는다(없으면 빈 배열). 마감이 아닌 이유로 못 고를 때는 openUnits를 쓰지 않는다. 청약자격 확인(장기복무군인·거주지·전입일·주택소유·당첨이력·청약통장) 질문은 신청자 답대로 고른다.',
    '7. 최종 확인 화면에서 내용이 계획과 같으면 submit 액션으로 제출 버튼을 지정한다(직접 click 금지).',
    '8. 전자서명(금융인증서 비밀번호) 화면은 다른 프로그램이 처리한다. 기다린다.',
    '9. 접수완료 화면의 접수번호가 보이면 done으로 끝낸다.',

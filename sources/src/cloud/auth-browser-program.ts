@@ -213,11 +213,14 @@ const driver=createFinancialDriver({current,waitForImages,dialog:()=>dialog});
 // click; the fixed driver runs again on the next step. Credentials never reach it.
 const assistant=config.loginAgent?createLoginAgent({current,agent:config.loginAgent,dialog:()=>dialog,answerDialog:async accept=>{const d=dialog;dialog=null;revision++;if(accept)await d.accept();else await d.dismiss();await new Promise(r=>setTimeout(r,300));}}):null;
 // Screen check without any secret: the server decrypts only after {need}.
+// A reason the 금융인증 screen itself gave ends the try. The login agent must not
+// click that popup away: it did, and the reason was lost (sms_no_reply_screen, 2026-12-23).
+const refused=r=>r.reason==='cloud_connection'&&['certificate_not_found','existing_member','identity_mismatch','macro_wait','code_expired','provider_error','contact_rejected','sms_no_reply_screen'].includes(r.detail);
 const activeDriver=()=>registryActive()&&registryDriver?registryDriver:driver;
 async function inspect(){
  const r=await activeDriver().inspect().catch(()=>({status:'waiting',pinAttempted:false,reason:'unsupported_screen'}));
  if(r.need)return {need:true};
- if(assistant&&!registryActive()&&r.status==='waiting'&&!r.pinAttempted&&['unsupported_screen','cloud_connection'].includes(r.reason)){
+ if(assistant&&!registryActive()&&r.status==='waiting'&&!r.pinAttempted&&!refused(r)&&['unsupported_screen','cloud_connection'].includes(r.reason)){
   const outcome=await assistant.step().catch(()=>'error');
   if(outcome==='acted')return {status:'progress',pinAttempted:false};
  }
@@ -226,7 +229,7 @@ async function inspect(){
 async function automate(credentials){
  secretUntil=Date.now()+180000;
  const result=await activeDriver()(credentials);
- if(assistant&&!registryActive()&&result.status==='waiting'&&!result.pinAttempted&&['unsupported_screen','cloud_connection'].includes(result.reason)){
+ if(assistant&&!registryActive()&&result.status==='waiting'&&!result.pinAttempted&&!refused(result)&&['unsupported_screen','cloud_connection'].includes(result.reason)){
   const outcome=await assistant.step().catch(()=>'error');
   if(outcome==='acted')return {status:'progress',pinAttempted:false};
  }
