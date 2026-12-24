@@ -501,10 +501,95 @@ let selectedRank='';
 const mismatch=text=>config.site.site==='lh'?lhMismatch(text,config.plan,selectedRank||config.plan.rank):null;
 const matches=text=>{if(config.site.site==='lh')return !mismatch(text);const flat=text.replace(/\s/g,'');return config.submitTokens.every(t=>flat.includes(t));};
 const receiptOf=text=>{
- if(!/접수\s*번호\s*[:：]?\s*[A-Za-z0-9-]{4,40}|접수가\s*(정상적으로\s*)?완료|신청이\s*(정상적으로\s*)?완료|청약\s*접수\s*완료|연습\s*신청이?\s*완료/.test(text))return null;
+ const seen=text.match(/접수\s*번호\s*[:：]?\s*[A-Za-z0-9-]{4,40}|접수가\s*(정상적으로\s*)?완료|신청이\s*(정상적으로\s*)?완료|청약\s*접수\s*완료|연습\s*신청이?\s*완료/);
+ if(!seen)return null;
  const number=text.match(/접수\s*번호\s*[:：]?\s*([A-Za-z0-9-]{4,40})/)?.[1]??'';
- return {number,text:text.slice(0,4000)};
+ return {number,text:text.slice(seen.index,seen.index+4000)};
 };
+// Runs in the page. The number sits in a table column, a th/td or dt/dd pair, or
+// "접수번호 : …". It counts only when its own entry also names this notice, so an
+// earlier application in the same history is never reported as this one.
+function readReceipt({name,unit,only}){
+ const flat=s=>(s||'').normalize('NFKC').replace(/\s/g,'');
+ const visible=e=>e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';
+ const label=/^(?:청약)?(?:신청)?(?:접수|신청|접수증)번호$/;
+ const valid=v=>/^(?=.*\d)[A-Za-z0-9-]{4,40}$/.test(v)&&!/^\d{6}-?[1-8]\d{6}$/.test(v)&&!/^01[016789]-?\d{3,4}-?\d{4}$/.test(v)&&!/^(?:19|20)\d{2}-\d{1,2}-\d{1,2}$/.test(v);
+ const found=[],labels=[];
+ for(const e of document.querySelectorAll('th,td,dt,dd,li,p,span,strong,em,b,div,label')){
+  if(!visible(e)||e.closest('header,nav,footer'))continue;
+  const text=flat(e.textContent);
+  if(!text||text.length>60)continue;
+  if(e.matches('th,dt')&&text.length<=12&&/번호|일시|일자|주택|단지|상태|구분|은행|순위|지역|발표|결과|유형/.test(text)&&/^[가-힣()/·]+$/.test(text)&&!labels.includes(text))labels.push(text);
+  const inline=text.match(/^(?:청약)?(?:신청)?(?:접수|신청|접수증)번호[:：]?((?=.*\d)[A-Za-z0-9-]{4,40})$/);
+  if(inline&&![...e.children].some(c=>flat(c.textContent)===text)){if(valid(inline[1]))found.push({e,value:inline[1]});continue;}
+  if(!label.test(text.replace(/[:：]$/,''))||[...e.children].some(c=>flat(c.textContent)===text))continue;
+  const row=e.closest('tr'),table=e.closest('table');
+  const next=e.nextElementSibling;
+  if(row&&table&&e.matches('th,td')&&!(next&&valid(flat(next.textContent)))){
+   const at=e.cellIndex;
+   for(const r of table.rows)if(r!==row&&r.cells.length===row.cells.length&&r.cells[at]&&valid(flat(r.cells[at].textContent)))found.push({e:r.cells[at],value:flat(r.cells[at].textContent)});
+  }else{
+   let n=next||e.parentElement?.nextElementSibling;
+   if(n&&valid(flat(n.textContent)))found.push({e:n,value:flat(n.textContent)});
+  }
+ }
+ const values=[...new Set(found.map(f=>f.value))];
+ // The completion screen is about this one application.
+ if(only)return {number:values.length===1?values[0]:'',labels};
+ const mine=[];
+ for(const f of found){
+  let box=f.e;
+  while(box&&box!==document.body&&!flat(box.innerText).includes(name))box=box.parentElement;
+  if(!box||box===document.body)continue;
+  if(new Set(found.filter(o=>box.contains(o.e)).map(o=>o.value)).size===1)mine.push({value:f.value,same:[box,...box.querySelectorAll('*')].some(e=>flat(e.textContent)===name),unit:!unit||flat(box.innerText).includes(unit)});
+ }
+ const named=mine.some(m=>m.same)?mine.filter(m=>m.same):mine;
+ const exact=named.some(m=>m.unit)?named.filter(m=>m.unit):named;
+ const own=[...new Set(exact.map(m=>m.value))];
+ return {number:own.length===1?own[0]:'',labels};
+}
+// 청약홈's completion screen says only "청약신청이 완료되었습니다!" with a
+// [신청내역 조회하기] button (observed 2026-12-24): the number, if any, is in the
+// history behind it. The application is already in, so nothing here may change
+// that result: every failure just leaves the number empty.
+let accepted=null;
+async function finished(p,text,receipt,page){
+ accepted={state:'submitted',message:'접수 확인',page,receipt,summary:text.slice(0,4000)};
+ const flat=s=>String(s||'').normalize('NFKC').replace(/\s/g,'');
+ const want={name:flat(config.plan.noticeName.replace(/\([^)]*\)|\[[^\]]*\]/g,' ')),unit:flat(config.plan.unitType).replace(/^0+/,'')};
+ const read=async(target,only)=>{
+  let labels=[];
+  for(const f of target.frames()){
+   if(!allowed(f.url()))continue;
+   const r=await f.evaluate(readReceipt,{...want,only}).catch(()=>null);
+   if(r?.number)return r;
+   if(r)labels=labels.concat(r.labels);
+  }
+  return {number:'',labels};
+ };
+ let over=false;
+ const look=async()=>{
+  if(!receipt.number)receipt.number=(await read(p,true)).number;
+  if(receipt.number||config.site.site!=='applyhome'||config.mode!=='live')return;
+  const button=p.locator('a:visible,button:visible,input[type=button]:visible').filter({hasText:/^\s*신청\s*내역\s*조회(?:하기)?\s*$/}).first();
+  if(!await button.count()){accepted.message='접수 확인 · 신청내역 버튼 없음';return;}
+  if(await press(button,'click')!=='clicked'){accepted.message='접수 확인 · 신청내역을 열지 못함';return;}
+  let labels=[];
+  for(let i=0;i<12&&!over&&!dialog;i++){
+   await new Promise(r=>setTimeout(r,1000));
+   const target=current();
+   if(target===p&&/청약\s*신청이\s*완료/.test(await pageText(p)))continue;
+   const r=await read(target,false);
+   if(over)return;
+   if(r.number){receipt.number=r.number;return;}
+   labels=r.labels;
+  }
+  accepted.message=('접수 확인 · 신청내역에 번호 없음 · '+([...new Set(labels)].join(',')||'표 없음')).slice(0,300);
+ };
+ await Promise.race([look().catch(()=>{}),new Promise(r=>setTimeout(r,25000))]);
+ over=true;
+ return accepted;
+}
 async function ask(messages){
  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),30000);
  try{
@@ -612,6 +697,8 @@ function submitIdentity(e){
 }
 async function step({allowSubmit,practice}){
  if(closed)return {state:'failed',message:'closed'};
+ // Once accepted, a lost reply or the history page must not turn into "unknown".
+ if(accepted)return accepted;
  const p=current();page=p;
  const info=()=>{try{const u=new URL(p.url());return {host:u.hostname,path:u.pathname.slice(0,300),title:''};}catch{return null;}};
  // Background requests stay blocked. A loaded TEST review can still
@@ -702,7 +789,7 @@ async function step({allowSubmit,practice}){
  // Submission outcome first: a receipt ends the run.
  if(submitClicked){
   const text=await pageText(p);const receipt=receiptOf(text);
-  if(receipt)return {state:'submitted',message:'접수 확인',page:info(),receipt,summary:text.slice(0,4000)};
+  if(receipt)return finished(p,text,receipt,info());
  }
  // Right after the driver acted, the provider opens its 금융인증서 window: give
  // it time instead of letting the model navigate away from the login.
@@ -861,7 +948,7 @@ async function decide(p,info,allowSubmit,practice){
  if(action==='fail')return {state:'failed',message:String(decision.reason||why).slice(0,300),page:info()};
  if(action==='done'){
   const text=await pageText(p);const receipt=receiptOf(text);
-  if(receipt&&submitClicked&&config.mode==='live')return {state:'submitted',message:'접수 확인',page:info(),receipt,summary:text.slice(0,4000)};
+  if(receipt&&submitClicked&&config.mode==='live')return finished(p,text,receipt,info());
   return {state:'progress',message:'접수 화면을 확인하지 못했어요',page:info()};
  }
  if(action==='dialog'){

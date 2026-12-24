@@ -1,5 +1,14 @@
 [
  {
+  "digest": "sha256:c543d4fa7bce5776971f0d8b2ae1ae29a19488c3f16eb98f1915c2de6101a320",
+  "release": "0021fdfed221",
+  "publishedAt": "2026-12-24T07:38:47.662Z",
+  "source": "https://github.com/notnormalcompany/zipchu-secure-runner/tree/0021fdfed221",
+  "keyVersion": "projects/notnormal-zipchu/locations/asia-northeast3/keyRings/zipchu/cryptoKeys/credential-seal/cryptoKeyVersions/1",
+  "keyHash": "0e9bbd8ecb72b105b54f50738757c6489009a9467fcf8a3c67ee8261124d6615",
+  "note": "청약홈 접수번호를 신청내역에서 읽음"
+ },
+ {
   "digest": "sha256:fe76ac5f6120fa9915e352ec4a86a83f55918217998704f3874affc6f4f3eab1",
   "release": "448c8e6fbe06",
   "publishedAt": "2026-12-23T07:29:48.069Z",

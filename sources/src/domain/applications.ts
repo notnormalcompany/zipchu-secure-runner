@@ -106,6 +106,8 @@ export function closedUnitStop(message:string|null|undefined):{open:string[]}|nu
  return m?{open:m[1].split(',').map(t=>t.trim()).filter(t=>/^[0-9A-Za-z.\-]{2,14}$/.test(t))}:null;
 }
 export const unitKey=(t:string)=>t.replace(/\s/g,'').replace(/^0+/,'').toUpperCase();
+// Whether a 주택형 is among those seen closed (server/closed-units.ts).
+export const unitClosed=(closed:readonly string[]|null|undefined,t:string|null|undefined)=>!!t&&!!closed?.some(c=>unitKey(c)===unitKey(t));
 // 청약홈 주택형 as people say it: 084.9700A → 84A형. Others stay as the notice writes them.
 export const unitWords=(t:string|null|undefined)=>{if(!t)return '';const v=t.replace(/^0+/,'').replace(/\.\d+/,'');return /^\d+[A-Z]?$/.test(v)?`${v}형`:t;};
 // Whose income and assets the notice checks for the planned rank. 청년 매입임대
